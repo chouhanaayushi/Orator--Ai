@@ -1,9 +1,16 @@
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 from speech_analysis import analyze_speech
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="Orator AI")
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
