@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 type AnalysisResult = {
   total_words: number;
@@ -9,12 +9,25 @@ type AnalysisResult = {
   vocabulary_diversity: number;
 };
 
+type HistoryItem = {
+  id: string;
+  date: string;
+  topic: string;
+  clarityScore: number;
+  wpm: number;
+  totalFillers: number;
+  vocabDiversity: number;
+  totalWords: number;
+};
+
 declare global {
   interface Window {
     SpeechRecognition: any;
     webkitSpeechRecognition: any;
   }
 }
+
+const STORAGE_KEY = "orator_ai_history";
 
 const PRACTICE_TOPICS = [
   "Introduce yourself in 60 seconds like a job interview.",
@@ -35,6 +48,20 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // History State (loaded from LocalStorage)
+  const [history, setHistory] = useState<HistoryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+  }, [history]);
+
   // Mic Recording States
   const [isRecording, setIsRecording] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -43,6 +70,30 @@ export default function App() {
   const pickRandomTopic = () => {
     const random = PRACTICE_TOPICS[Math.floor(Math.random() * PRACTICE_TOPICS.length)];
     setTopic(random);
+  };
+
+  // Pace Feedback Helper
+  const getPaceFeedback = (wpm: number) => {
+    if (wpm < 110) return { label: "Too Slow", color: "#fbbf24", tip: "Thoda energy aur speed badhao (target: 120–160 WPM)." };
+    if (wpm <= 160) return { label: "Perfect Pace", color: "#34d399", tip: "Shaandaar speed! Audience tumhe aasani se follow kar sakti hai." };
+    return { label: "Too Fast", color: "#fb7185", tip: "Thoda slow bolo aur key points ke baad 1-second pause lo." };
+  };
+
+  // Overall Clarity Score (0-100)
+  const calculateClarityScore = (res: AnalysisResult) => {
+    let score = 100;
+    if (res.words_per_minute < 110 || res.words_per_minute > 170) {
+      score -= 15;
+    } else if (res.words_per_minute > 160) {
+      score -= 5;
+    }
+    score -= Math.min(35, res.total_fillers * 5);
+    if (res.vocabulary_diversity < 50) {
+      score -= 15;
+    } else if (res.vocabulary_diversity < 70) {
+      score -= 5;
+    }
+    return Math.max(0, Math.round(score));
   };
 
   const toggleRecording = () => {
@@ -122,6 +173,20 @@ export default function App() {
 
       const data: AnalysisResult = await response.json();
       setResult(data);
+
+      // Save to LocalStorage history
+      const score = calculateClarityScore(data);
+      const newEntry: HistoryItem = {
+        id: String(Date.now()),
+        date: new Date().toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" }),
+        topic: topic || "Free Practice",
+        clarityScore: score,
+        wpm: data.words_per_minute,
+        totalFillers: data.total_fillers,
+        vocabDiversity: data.vocabulary_diversity,
+        totalWords: data.total_words,
+      };
+      setHistory((prev) => [newEntry, ...prev]);
     } catch (err) {
       setError("Backend se connect nahi ho paya. Check karo FastAPI server chal raha hai ya nahi.");
       console.error(err);
@@ -130,31 +195,12 @@ export default function App() {
     }
   };
 
-  // Pace Feedback Helper
-  const getPaceFeedback = (wpm: number) => {
-    if (wpm < 110) return { label: "Too Slow", color: "#fbbf24", tip: "Thoda energy aur speed badhao (target: 120–160 WPM)." };
-    if (wpm <= 160) return { label: "Perfect Pace", color: "#34d399", tip: "Shaandaar speed! Audience tumhe aasani se follow kar sakti hai." };
-    return { label: "Too Fast", color: "#fb7185", tip: "Thoda slow bolo aur key points ke baad 1-second pause lo." };
+  const deleteHistoryItem = (id: string) => {
+    setHistory((prev) => prev.filter((item) => item.id !== id));
   };
 
-  // Overall Clarity Score (0-100)
-  const calculateClarityScore = (res: AnalysisResult) => {
-    let score = 100;
-    // Pace penalty
-    if (res.words_per_minute < 110 || res.words_per_minute > 170) {
-      score -= 15;
-    } else if (res.words_per_minute > 160) {
-      score -= 5;
-    }
-    // Filler penalty (max 35)
-    score -= Math.min(35, res.total_fillers * 5);
-    // Low vocabulary diversity penalty
-    if (res.vocabulary_diversity < 50) {
-      score -= 15;
-    } else if (res.vocabulary_diversity < 70) {
-      score -= 5;
-    }
-    return Math.max(0, Math.round(score));
+  const clearAllHistory = () => {
+    setHistory([]);
   };
 
   // Highlight Filler Words in Transcript
@@ -188,9 +234,18 @@ export default function App() {
   const pace = result ? getPaceFeedback(result.words_per_minute) : null;
   const clarityScore = result ? calculateClarityScore(result) : null;
 
+  // Progress Stats
+  const avgScore =
+    history.length > 0
+      ? Math.round(history.reduce((sum, item) => sum + item.clarityScore, 0) / history.length)
+      : 0;
+  const bestScore =
+    history.length > 0 ? Math.max(...history.map((item) => item.clarityScore)) : 0;
+
   return (
     <div style={{ minHeight: "100vh", background: "#0f172a", color: "#f8fafc", padding: "2rem", fontFamily: "system-ui, sans-serif" }}>
-      <div style={{ maxWidth: "820px", margin: "0 auto" }}>
+      <div style={{ maxWidth: "860px", margin: "0 auto" }}>
+        {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
           <div>
             <h1 style={{ fontSize: "2.25rem", margin: 0, fontWeight: 700 }}>Orator AI</h1>
@@ -396,6 +451,87 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Speech History & Progress Section */}
+        {history.length > 0 && (
+          <div style={{ marginTop: "2.5rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
+              <h2 style={{ fontSize: "1.25rem", margin: 0 }}>Speech History &amp; Progress</h2>
+              <button
+                onClick={clearAllHistory}
+                style={{
+                  background: "transparent",
+                  color: "#f87171",
+                  border: "1px solid #7f1d1d",
+                  padding: "0.35rem 0.75rem",
+                  borderRadius: "6px",
+                  fontSize: "0.8rem",
+                  cursor: "pointer",
+                }}
+              >
+                Clear All
+              </button>
+            </div>
+
+            {/* Quick Progress Stats */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
+              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
+                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Total Sessions</div>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, marginTop: "0.2rem" }}>{history.length}</div>
+              </div>
+              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
+                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Average Score</div>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#818cf8", marginTop: "0.2rem" }}>{avgScore} / 100</div>
+              </div>
+              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
+                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Best Score</div>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#34d399", marginTop: "0.2rem" }}>{bestScore} / 100</div>
+              </div>
+            </div>
+
+            {/* History Table */}
+            <div style={{ background: "#1e293b", borderRadius: "12px", border: "1px solid #334155", overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.9rem" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid #334155", color: "#94a3b8" }}>
+                    <th style={{ padding: "0.75rem 1rem" }}>Date</th>
+                    <th style={{ padding: "0.75rem 1rem" }}>Topic</th>
+                    <th style={{ padding: "0.75rem 1rem" }}>Score</th>
+                    <th style={{ padding: "0.75rem 1rem" }}>WPM</th>
+                    <th style={{ padding: "0.75rem 1rem" }}>Fillers</th>
+                    <th style={{ padding: "0.75rem 1rem" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((item) => (
+                    <tr key={item.id} style={{ borderBottom: "1px solid #0f172a" }}>
+                      <td style={{ padding: "0.75rem 1rem", color: "#cbd5e1", whiteSpace: "nowrap" }}>{item.date}</td>
+                      <td style={{ padding: "0.75rem 1rem", color: "#e2e8f0", maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {item.topic}
+                      </td>
+                      <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: item.clarityScore >= 80 ? "#34d399" : item.clarityScore >= 60 ? "#fbbf24" : "#fb7185" }}>
+                        {item.clarityScore}
+                      </td>
+                      <td style={{ padding: "0.75rem 1rem", color: "#818cf8" }}>{item.wpm}</td>
+                      <td style={{ padding: "0.75rem 1rem", color: item.totalFillers > 0 ? "#fb7185" : "#34d399" }}>
+                        {item.totalFillers}
+                      </td>
+                      <td style={{ padding: "0.75rem 1rem" }}>
+                        <button
+                          onClick={() => deleteHistoryItem(item.id)}
+                          style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "0.85rem" }}
+                          title="Delete"
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
