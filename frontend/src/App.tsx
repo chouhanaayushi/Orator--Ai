@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 type AnalysisResult = {
   total_words: number;
@@ -9,6 +9,14 @@ type AnalysisResult = {
   vocabulary_diversity: number;
 };
 
+// TypeScript declaration for Web Speech API
+declare global {
+  interface Window {
+    SpeechRecognition: any;
+    webkitSpeechRecognition: any;
+  }
+}
+
 export default function App() {
   const [text, setText] = useState("");
   const [duration, setDuration] = useState("60");
@@ -16,9 +24,64 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Mic Recording States
+  const [isRecording, setIsRecording] = useState(false);
+  const recognitionRef = useRef<any>(null);
+  const startTimeRef = useRef<number | null>(null);
+
+  const toggleRecording = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setError("Tumhara browser Speech Recognition support nahi karta. Chrome ya Edge use karo.");
+      return;
+    }
+
+    if (isRecording) {
+      // Stop Recording
+      recognitionRef.current?.stop();
+      setIsRecording(false);
+      if (startTimeRef.current) {
+        const elapsedSeconds = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
+        setDuration(String(elapsedSeconds));
+      }
+      return;
+    }
+
+    // Start Recording
+    setError("");
+    setText("");
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onresult = (event: any) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript + " ";
+      }
+      setText(transcript.trim());
+    };
+
+    recognition.onerror = (event: any) => {
+      setError(`Mic error: ${event.error}. Microphone permission allow karo.`);
+      setIsRecording(false);
+    };
+
+    recognition.onend = () => {
+      setIsRecording(false);
+    };
+
+    recognitionRef.current = recognition;
+    startTimeRef.current = Date.now();
+    recognition.start();
+    setIsRecording(true);
+  };
+
   const handleAnalyze = async () => {
     if (!text.trim()) {
-      setError("Pehle kuch speech text likho.");
+      setError("Pehle kuch speech text likho ya mic se record karo.");
       return;
     }
     setError("");
@@ -58,19 +121,34 @@ export default function App() {
         </p>
 
         <div style={{ background: "#1e293b", padding: "1.5rem", borderRadius: "12px", border: "1px solid #334155" }}>
-          <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: 600 }}>
-            Speech Transcript
-          </label>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", flexWrap: "wrap", gap: "0.5rem" }}>
+            <label style={{ fontWeight: 600 }}>Speech Transcript</label>
+            <button
+              onClick={toggleRecording}
+              style={{
+                background: isRecording ? "#e11d48" : "#059669",
+                color: "#fff",
+                border: "none",
+                padding: "0.5rem 1rem",
+                borderRadius: "8px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {isRecording ? "⏹ Stop Recording" : "🎙 Start Speaking"}
+            </button>
+          </div>
+
           <textarea
             rows={6}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Yahan apni speech paste karo..."
+            placeholder="Mic button dabao aur bolo, ya yahan apni speech paste karo..."
             style={{
               width: "100%",
               padding: "0.75rem",
               borderRadius: "8px",
-              border: "1px solid #475569",
+              border: isRecording ? "1px solid #e11d48" : "1px solid #475569",
               background: "#0f172a",
               color: "#f8fafc",
               marginBottom: "1rem",
@@ -102,15 +180,15 @@ export default function App() {
 
             <button
               onClick={handleAnalyze}
-              disabled={loading}
+              disabled={loading || isRecording}
               style={{
-                background: loading ? "#4f46e5" : "#6366f1",
+                background: loading || isRecording ? "#4f46e5" : "#6366f1",
                 color: "#fff",
                 border: "none",
                 padding: "0.7rem 1.75rem",
                 borderRadius: "8px",
                 fontWeight: 600,
-                cursor: loading ? "not-allowed" : "pointer",
+                cursor: loading || isRecording ? "not-allowed" : "pointer",
               }}
             >
               {loading ? "Analyzing..." : "Analyze Speech"}
@@ -176,7 +254,7 @@ export default function App() {
                         fontWeight: 500,
                       }}
                     >
-                      "{word}" × {count}
+                      "{word}" x {count}
                     </span>
                   ))}
                 </div>
