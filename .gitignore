@@ -221,3 +221,19 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local development files
+.venv/
+__pycache__/
+*.pyc
+*.bak
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+orator-history*.csv
+*session*report*.pdf
+*.webm
+*.wav

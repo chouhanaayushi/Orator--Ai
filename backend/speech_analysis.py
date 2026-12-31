@@ -1,31 +1,21 @@
 import re
 from collections import Counter
 
+FILLERS = {"um", "umm", "uh", "uhh", "hmm", "erm"}
 
-def analyze_speech(text, duration):
-
-    words = re.findall(r"\b[\w]+(?:'[\w]+)?\b", text.lower())
-
-    total_words = len(words)
-    unique_words = len(set(words))
-
-    fillers = ["um", "umm", "uh", "hmm", "uhh"]
-
-    filler_counts = {
-        word: words.count(word)
-        for word in fillers
-        if word in words
-    }
-
-    speaking_speed = round(total_words * 60 / duration, 2) if duration > 0 else 0
-
-    vocabulary_diversity = round(unique_words / total_words * 100, 2) if total_words else 0
-
+def analyze_speech(text, duration=None, source="text"):
+    words = re.findall(r"\b[^\W_]+(?:['’][^\W_]+)*\b", text.lower(), re.UNICODE)
+    total = len(words)
+    unique = len(set(words))
+    fillers = {word: count for word, count in Counter(words).items() if word in FILLERS}
+    wpm = round(total * 60 / duration, 2) if source == "voice" and duration and total else None
     return {
-        "total_words": total_words,
-        "unique_words": unique_words,
-        "filler_words": filler_counts,
-        "total_fillers": sum(filler_counts.values()),
-        "words_per_minute": speaking_speed,
-        "vocabulary_diversity": vocabulary_diversity
+        "source": source,
+        "duration_seconds": round(duration, 2) if source == "voice" and duration else None,
+        "total_words": total,
+        "unique_words": unique,
+        "filler_words": fillers,
+        "total_fillers": sum(fillers.values()),
+        "words_per_minute": wpm,
+        "vocabulary_diversity": round(unique / total * 100, 2) if total else None,
     }

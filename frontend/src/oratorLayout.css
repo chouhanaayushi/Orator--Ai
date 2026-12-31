@@ -1,0 +1,52 @@
+
+body{margin:0;display:block;min-width:320px;background:#0b1220}
+#root{width:100%;max-width:none;padding:0;margin:0}
+.orator-shell{min-height:100vh;color:#eaf0fb;font:16px/1.55 system-ui,sans-serif;text-align:left;display:grid;grid-template-columns:232px minmax(0,1fr);background:#0b1220}
+.orator-shell *{box-sizing:border-box}
+.orator-shell [hidden]{display:none!important}
+.orator-sidebar{position:sticky;top:0;align-self:start;height:100vh;padding:24px 16px;background:#101b2c;border-right:1px solid #26364e;display:flex;flex-direction:column;gap:20px}
+.orator-brand{display:flex;align-items:center;gap:12px;padding:4px 6px 18px;border-bottom:1px solid #26364e}
+.orator-brand strong{font-size:20px;display:block}
+.orator-brand small{color:#a4b5cf;display:block;font-size:12px}
+.orator-logo{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#5eead4;color:#10212b;font-size:25px;font-weight:850}
+.orator-sidebar nav{display:grid;gap:8px}
+.orator-sidebar nav button{text-align:left;background:transparent;border:1px solid transparent;color:#acbbd2;border-radius:10px;padding:12px;font:inherit;font-weight:600;cursor:pointer}
+.orator-sidebar nav button:hover:not(:disabled){background:#1a2b41;color:white}
+.orator-sidebar nav button[aria-current="page"]{color:#8ff5e2;background:#183b3e;border-color:#285259}
+.orator-local{margin-top:auto;font-size:12px;color:#9cabc2}
+.orator-main{min-width:0;padding:clamp(18px,3.5vw,40px);width:100%;max-width:1450px;margin:0 auto;align-self:start}
+.orator-top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;color:#a4b5cf;border-bottom:1px solid #29384f;padding-bottom:16px;margin-bottom:24px;font-size:13px}
+.orator-hero{background:linear-gradient(115deg,#172f43,#17243d 75%);border:1px solid #314b64;padding:clamp(20px,4vw,42px);border-radius:18px}
+.orator-shell h1{font-size:clamp(26px,3.5vw,38px);line-height:1.2;margin:0 0 12px;color:#f7faff;letter-spacing:-.025em}
+.orator-hero p{color:#b4c5df;max-width:480px;margin:0 0 22px}
+.orator-shell .os-panel{border-radius:16px}
+.orator-shell button:disabled{opacity:.5;cursor:not-allowed}
+.orator-shell button:focus-visible,.orator-shell input:focus-visible,.orator-shell select:focus-visible,.orator-shell textarea:focus-visible{outline:3px solid #5eead4;outline-offset:3px}
+.orator-shell textarea{font-family:inherit;line-height:1.65;resize:vertical}
+.orator-shell select,.orator-shell audio{max-width:100%}
+.orator-report-actions{display:flex;flex-wrap:wrap;gap:10px}
+.orator-shell td,.orator-shell th{padding:12px!important}
+@media(max-width:760px){
+.orator-shell{grid-template-columns:1fr}
+.orator-sidebar{height:auto;position:static;padding:14px;gap:10px}
+.orator-sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+.orator-local{display:none}
+.orator-main{padding:14px}
+}
+
+.orator-download{display:inline-block;color:#8ff5e2;padding:12px}
+.orator-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:12px;background:#0f172a;border-radius:10px}
+.orator-week>div{text-align:center;min-width:0}
+.orator-week small{font-size:11px;overflow-wrap:anywhere}
+.orator-week-track{height:90px;width:60%;margin:8px auto;background:#26364e;border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
+.orator-week-track>div{background:#5eead4;width:100%;border-radius:6px}
+@media print{
+@page{margin:14mm}
+body,#root,.orator-shell,.orator-main{display:block!important;background:white!important;color:black!important;width:100%!important;max-width:none!important;padding:0!important;margin:0!important}
+.orator-shell [hidden],.orator-sidebar,.orator-top,.orator-report-actions,.orator-shell button,.orator-shell audio{display:none!important}
+.orator-main *{color:#111827!important;box-shadow:none!important}
+.orator-main section,.orator-main section div{background:transparent!important;border-color:#d4d9e0!important}
+.orator-main .os-wave-bar{background:#0d9488!important;print-color-adjust:exact}
+.orator-main .os-wave-quiet{background:#fde68a!important;print-color-adjust:exact}
+.orator-main h2,.orator-main h3{break-after:avoid}
+}

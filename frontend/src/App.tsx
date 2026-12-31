@@ -1,540 +1,551 @@
-import { useState, useRef, useEffect } from "react";
+import "./oratorLayout.css";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { API_BASE, checkGrammar } from "./aiCoach";
+import type { GrammarResult } from "./aiCoach";
+import { MODEL_LABELS, transcribeRecording } from "./audioAnalysis";
+import type { SpeechModel } from "./audioAnalysis";
+import { microphoneConstraints, monitorInput, qualityNotes } from "./voiceInput";
+import type { AudioQuality } from "./voiceInput";
+import { buildPracticePlan } from "./practiceCoach";
+import { transcriptWarnings } from "./transcriptReview";
+import ProgressDashboard from "./ProgressDashboard";
+import type { PracticeSession } from "./progressData";
+import PracticeStudio from "./PracticeStudio";
+import { DeliveryPanel, StructurePanel } from "./SpeechReview";
+import type { DeliveryAnalysis } from "./deliveryAnalysis";
 
-type AnalysisResult = {
+type Mode = "text" | "voice";
+type View = "dashboard" | "practice" | "report" | "history";
+type Result = {
+  source: Mode;
+  duration_seconds: number | null;
   total_words: number;
   unique_words: number;
   filler_words: Record<string, number>;
   total_fillers: number;
-  words_per_minute: number;
-  vocabulary_diversity: number;
+  words_per_minute: number | null;
+  vocabulary_diversity: number | null;
 };
-
-type HistoryItem = {
-  id: string;
-  date: string;
-  topic: string;
-  clarityScore: number;
-  wpm: number;
-  totalFillers: number;
-  vocabDiversity: number;
-  totalWords: number;
-};
-
-declare global {
-  interface Window {
-    SpeechRecognition: any;
-    webkitSpeechRecognition: any;
-  }
-}
-
-const STORAGE_KEY = "orator_ai_history";
-
-const PRACTICE_TOPICS = [
-  "Introduce yourself in 60 seconds like a job interview.",
-  "Will AI replace more jobs or create more opportunities?",
-  "Talk about a failure that taught you your biggest lesson.",
-  "Explain your favorite hobby to someone who has never tried it.",
-  "Is social media helping or hurting real-world communication?",
-  "Convince your audience to read one book you love.",
-  "Describe a place you want to visit and why it inspires you.",
-  "Should college education be more practical than theoretical?",
+type History = PracticeSession;
+const KEY = "orator_ai_verified_history_v1";
+const API = API_BASE + "/analyze";
+const TOPICS = [
+  "Introduce yourself as if you are in an interview.",
+  "Will AI create new opportunities?",
+  "Explain a lesson you learned from a mistake.",
+  "Describe your favorite hobby.",
+  "Should college education be more practical?",
+  "Explain why communication matters.",
 ];
+const card: CSSProperties = { background: "#17253c", border: "1px solid #354761", borderRadius: 14, padding: 20, marginTop: 16 };
+const button: CSSProperties = { background: "#6366f1", color: "white", border: 0, borderRadius: 8, padding: "12px 18px", fontWeight: 600, cursor: "pointer" };
+const sub: CSSProperties = { color: "#b4c4dd", fontSize: 14, lineHeight: 1.5 };
+const grid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10 };
+function format(value: number | null, suffix = "") { return value === null ? "Not measured" : value + suffix; }
 
 export default function App() {
-  const [text, setText] = useState("");
-  const [duration, setDuration] = useState("60");
-  const [topic, setTopic] = useState<string>("");
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
-  // History State (loaded from LocalStorage)
-  const [history, setHistory] = useState<HistoryItem[]>(() => {
+  const [view,setView] = useState<View>("dashboard");
+  const navigate = (next:View) => {
+    setView(next);
+    window.scrollTo(0,0);
+  };
+  const [mode, setMode] = useState<Mode>("text");
+  const [text, setText] = useState("");
+  const [topic, setTopic] = useState("");
+  const [targetSeconds, setTargetSeconds] = useState<number | null>(null);
+  const [delivery, setDelivery] = useState<DeliveryAnalysis | null>(null);
+  const audioPlayer = useRef<HTMLAudioElement | null>(null);
+  const practiceSection = useRef<HTMLElement | null>(null);
+  const [duration, setDuration] = useState<number | null>(null);
+  const [timer, setTimer] = useState(0);
+  const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "analyzing" | "correcting">("idle");
+  const [message, setMessage] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const [correction, setCorrection] = useState<GrammarResult | null>(null);
+  const [audioUrl, setAudioUrl] = useState("");
+  const [speechModel, setSpeechModel] = useState<SpeechModel>("base");
+  const [lastModel, setLastModel] = useState<SpeechModel | null>(null);
+  const [audioQuality, setAudioQuality] = useState<AudioQuality | null>(null);
+  const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
+  const [micId, setMicId] = useState("");
+  const [micName, setMicName] = useState("");
+  const [noiseReduction, setNoiseReduction] = useState(true);
+  const [inputLevel, setInputLevel] = useState(0);
+  const [inputMeterAvailable, setInputMeterAvailable] = useState(false);
+  const micMonitor = useRef<(() => void) | null>(null);
+  const recordingBlob = useRef<Blob | null>(null);
+  const [transcriptReviewed, setTranscriptReviewed] = useState(false);
+  const sessionId = useRef<string | null>(null);
+  const [history, setHistory] = useState<History[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+      const saved = JSON.parse(localStorage.getItem(KEY) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
   });
+  const recorder = useRef<MediaRecorder | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const timerId = useRef<number | null>(null);
+  const urlRef = useRef("");
+  const alive = useRef(true);
+  const busy = status !== "idle";
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    try { localStorage.setItem(KEY, JSON.stringify(history)); } catch { /* localStorage can be unavailable */ }
   }, [history]);
-
-  // Mic Recording States
-  const [isRecording, setIsRecording] = useState(false);
-  const recognitionRef = useRef<any>(null);
-  const startTimeRef = useRef<number | null>(null);
-
-  const pickRandomTopic = () => {
-    const random = PRACTICE_TOPICS[Math.floor(Math.random() * PRACTICE_TOPICS.length)];
-    setTopic(random);
-  };
-
-  // Pace Feedback Helper
-  const getPaceFeedback = (wpm: number) => {
-    if (wpm < 110) return { label: "Too Slow", color: "#fbbf24", tip: "Thoda energy aur speed badhao (target: 120–160 WPM)." };
-    if (wpm <= 160) return { label: "Perfect Pace", color: "#34d399", tip: "Shaandaar speed! Audience tumhe aasani se follow kar sakti hai." };
-    return { label: "Too Fast", color: "#fb7185", tip: "Thoda slow bolo aur key points ke baad 1-second pause lo." };
-  };
-
-  // Overall Clarity Score (0-100)
-  const calculateClarityScore = (res: AnalysisResult) => {
-    let score = 100;
-    if (res.words_per_minute < 110 || res.words_per_minute > 170) {
-      score -= 15;
-    } else if (res.words_per_minute > 160) {
-      score -= 5;
-    }
-    score -= Math.min(35, res.total_fillers * 5);
-    if (res.vocabulary_diversity < 50) {
-      score -= 15;
-    } else if (res.vocabulary_diversity < 70) {
-      score -= 5;
-    }
-    return Math.max(0, Math.round(score));
-  };
-
-  const toggleRecording = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setError("Tumhara browser Speech Recognition support nahi karta. Chrome ya Edge use karo.");
-      return;
-    }
-
-    if (isRecording) {
-      recognitionRef.current?.stop();
-      setIsRecording(false);
-      if (startTimeRef.current) {
-        const elapsedSeconds = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
-        setDuration(String(elapsedSeconds));
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (timerId.current !== null) window.clearInterval(timerId.current);
+      if (recorder.current?.state === "recording") {
+        recorder.current.onstop = null;
+        recorder.current.stop();
       }
-      return;
-    }
-
-    setError("");
-    setText("");
-    const recognition = new SpeechRecognition();
-    recognition.lang = "en-IN";
-    recognition.continuous = true;
-    recognition.interimResults = true;
-
-    recognition.onresult = (event: any) => {
-      let transcript = "";
-      for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript + " ";
-      }
-      setText(transcript.trim());
+      micMonitor.current?.();
+      micMonitor.current = null;
+      stream.current?.getTracks().forEach(t => t.stop());
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
+  }, []);
 
-    recognition.onerror = (event: any) => {
-      if (event.error === "no-speech") {
-        setError("Awaaz sunai nahi di. Mic ke paas aakar thoda clearly bolo.");
-      } else {
-        setError(`Mic error: ${event.error}. Microphone permission allow karo.`);
-      }
-      setIsRecording(false);
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.enumerateDevices) return;
+    const refreshDevices = () => {
+      void devices.enumerateDevices().then(list => {
+        if (alive.current) setMicrophones(list.filter(item => item.kind === "audioinput" && item.deviceId && item.deviceId !== "default" && item.deviceId !== "communications"));
+      }).catch(() => {});
     };
+    refreshDevices();
+    devices.addEventListener("devicechange", refreshDevices);
+    return () => devices.removeEventListener("devicechange", refreshDevices);
+  }, []);
 
-    recognition.onend = () => {
-      setIsRecording(false);
-    };
-
-    recognitionRef.current = recognition;
-    startTimeRef.current = Date.now();
-    recognition.start();
-    setIsRecording(true);
+  const stopMonitor = () => {
+    micMonitor.current?.();
+    micMonitor.current = null;
+    setInputLevel(0);
+    setInputMeterAvailable(false);
   };
 
-  const handleAnalyze = async () => {
-    if (!text.trim()) {
-      setError("Pehle kuch speech text likho ya mic se record karo.");
-      return;
-    }
-    setError("");
-    setLoading(true);
-    setResult(null);
-
+  const reset = () => {
+    recordingBlob.current = null;
+    setAudioQuality(null);
+    setDelivery(null);
+    setLastModel(null);
+    setMicName("");
+    sessionId.current = null;
+    setTranscriptReviewed(false);
+    setText(""); setDuration(null); setTimer(0); setResult(null);
+    setCorrection(null); setMessage(""); setAudioUrl("");
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    urlRef.current = "";
+  };
+  const chooseMode = (next: Mode) => {
+    if (busy || next === mode) return;
+    reset(); setMode(next);
+  };
+  const selectPractice = (nextTopic: string, target: number | null, nextMode: Mode = mode) => {
+    if (busy) return false;
+    if ((recordingBlob.current || text.trim() || result) && !window.confirm("Start a new practice? Your current recording or draft will be cleared. Saved reports will remain.")) return false;
+    reset();
+    setTopic(nextTopic);
+    setTargetSeconds(target);
+    setMode(nextMode);
+    setView("practice");
+    requestAnimationFrame(() => practiceSection.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return true;
+  };
+  const seekRecording = (second: number) => {
+    const player = audioPlayer.current;
+    if (!player) return;
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/v1/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: text,
-          duration: Number(duration),
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Server error: ${response.status}`);
-      }
-
-      const data: AnalysisResult = await response.json();
-      setResult(data);
-
-      // Save to LocalStorage history
-      const score = calculateClarityScore(data);
-      const newEntry: HistoryItem = {
-        id: String(Date.now()),
-        date: new Date().toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" }),
-        topic: topic || "Free Practice",
-        clarityScore: score,
-        wpm: data.words_per_minute,
-        totalFillers: data.total_fillers,
-        vocabDiversity: data.vocabulary_diversity,
-        totalWords: data.total_words,
+      player.currentTime = second;
+      setView("practice");
+      requestAnimationFrame(() => player.scrollIntoView({ behavior: "smooth", block: "center" }));
+      void player.play().catch(() => { setMessage("Press Play to listen to the selected point."); });
+    } catch { setMessage("Use the recording player to listen to the selected time."); }
+  };
+  const stopRecording = () => {
+    const active = recorder.current;
+    if (active?.state === "recording") {
+      if (timerId.current !== null) window.clearInterval(timerId.current);
+      timerId.current = null;
+      setStatus("transcribing");
+      active.stop();
+    }
+  };
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setMessage("Microphone recording is unavailable. Use Chrome on localhost or HTTPS.");
+      return;
+    }
+    reset(); setStatus("starting");
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(micId, noiseReduction) });
+      if (!alive.current) { mic.getTracks().forEach(t => t.stop()); return; }
+      stream.current = mic;
+      setMicName(mic.getAudioTracks()[0]?.label || "Selected microphone");
+      void navigator.mediaDevices.enumerateDevices().then(list => {
+        if (alive.current) setMicrophones(list.filter(item => item.kind === "audioinput" && item.deviceId && item.deviceId !== "default" && item.deviceId !== "communications"));
+      }).catch(() => {});
+      const active = new MediaRecorder(mic);
+      recorder.current = active;
+      const chunks: Blob[] = [];
+      active.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      active.onstop = async () => {
+        if (timerId.current !== null) window.clearInterval(timerId.current);
+        timerId.current = null;
+        if (alive.current) stopMonitor();
+        mic.getTracks().forEach(t => t.stop());
+        stream.current = null;
+        if (!alive.current) return;
+        setStatus("transcribing");
+        try {
+          const audio = new Blob(chunks, { type: active.mimeType || chunks[0]?.type });
+          if (!audio.size) throw new Error("No audio was recorded.");
+          const url = URL.createObjectURL(audio);
+          urlRef.current = url; setAudioUrl(url);
+          recordingBlob.current = audio;
+          await recognizeAudio(audio, speechModel);
+        } catch (error) {
+          console.error(error);
+          setMessage(error instanceof Error ? error.message : "Transcription failed. Try again.");
+        } finally { if (alive.current) setStatus("idle"); }
       };
-      setHistory((prev) => [newEntry, ...prev]);
-    } catch (err) {
-      setError("Backend se connect nahi ho paya. Check karo FastAPI server chal raha hai ya nahi.");
-      console.error(err);
-    } finally {
-      setLoading(false);
+      active.onerror = () => {
+        setMessage("Microphone recording failed.");
+        if (active.state === "recording") stopRecording();
+        else {
+          if (timerId.current !== null) window.clearInterval(timerId.current);
+          stopMonitor();
+          mic.getTracks().forEach(t => t.stop());
+          setStatus("idle");
+        }
+      };
+      active.start();
+      try {
+        micMonitor.current = monitorInput(mic, setInputLevel);
+        setInputMeterAvailable(true);
+      } catch { setInputMeterAvailable(false); }
+      const started = performance.now();
+      setStatus("recording");
+      timerId.current = window.setInterval(() => {
+        const elapsed = (performance.now() - started) / 1000;
+        setTimer(elapsed);
+        if (elapsed >= 120) stopRecording();
+      }, 200);
+    } catch (error) {
+      stopMonitor();
+      stream.current?.getTracks().forEach(t => t.stop());
+      stream.current = null;
+      setStatus("idle");
+      setMessage(error instanceof Error ? error.message : "Microphone permission or recording failed.");
     }
   };
 
-  const deleteHistoryItem = (id: string) => {
-    setHistory((prev) => prev.filter((item) => item.id !== id));
+  async function recognizeAudio(audio: Blob, model: SpeechModel) {
+    const speech = await transcribeRecording(audio, model);
+    if (!alive.current) return;
+    setText(speech.text);
+    setDuration(speech.seconds);
+    setAudioQuality(speech.quality);
+    setDelivery(speech.delivery);
+    setLastModel(speech.model);
+    setTranscriptReviewed(false);
+  }
+
+  const retryRecognition = async () => {
+    const audio = recordingBlob.current;
+    if (!audio || busy) return;
+    if (text.trim() && !window.confirm("Replace the current transcript by transcribing this same recording again?")) return;
+    setStatus("transcribing"); setMessage(""); setResult(null); setCorrection(null); setTranscriptReviewed(false);
+    try { await recognizeAudio(audio, speechModel); }
+    catch (error) {
+      if (alive.current) setMessage(error instanceof Error ? error.message : "Transcription failed. Try another model.");
+    } finally { if (alive.current) setStatus("idle"); }
   };
 
-  const clearAllHistory = () => {
-    setHistory([]);
-  };
+  const warnings = mode === "voice" && duration !== null ? transcriptWarnings(text, duration) : [];
+  const voiceReady = mode === "text" || (duration !== null && transcriptReviewed && warnings.length === 0);
 
-  // Highlight Filler Words in Transcript
-  const renderHighlightedTranscript = (transcript: string, fillers: Record<string, number>) => {
-    const fillerList = Object.keys(fillers).map((w) => w.toLowerCase());
-    if (fillerList.length === 0) return transcript;
-
-    const words = transcript.split(/(\s+)/);
-    return words.map((part, idx) => {
-      const clean = part.toLowerCase().replace(/[^a-z']/g, "");
-      if (fillerList.includes(clean)) {
-        return (
-          <mark
-            key={idx}
-            style={{
-              background: "#9f1239",
-              color: "#ffe4e6",
-              padding: "0.05rem 0.3rem",
-              borderRadius: "4px",
-              fontWeight: 600,
-            }}
-          >
-            {part}
-          </mark>
-        );
+  const analyze = async () => {
+    if (busy || !text.trim() || !voiceReady) return;
+    setStatus("analyzing"); setMessage(""); setResult(null);
+    try {
+      const response = await fetch(API, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, source: mode, duration: mode === "voice" ? duration : null }),
+      });
+      if (!response.ok) throw new Error("Analysis API returned " + response.status);
+      const data: Result = await response.json();
+      // Reject outdated backends that do not distinguish text from voice.
+      if (data.source !== mode || (mode === "text" && data.words_per_minute !== null)) {
+        throw new Error("Backend is outdated. Replace main.py and speech_analysis.py and restart it.");
       }
-      return <span key={idx}>{part}</span>;
-    });
+      setResult(data);
+      navigate("report");
+      const id = sessionId.current ?? crypto.randomUUID();
+      sessionId.current = id;
+      const now = new Date();
+      setHistory(prev => {
+        const prior = prev.find(item => item.id === id);
+        const entry: History = {
+          id, date: prior?.date ?? now.toLocaleString(),
+          createdAt: prior?.createdAt ?? now.toISOString(),
+          topic: topic || "Free practice", mode, words: data.total_words,
+          wpm: data.words_per_minute, fillers: data.total_fillers,
+          durationSeconds: mode === "voice" ? duration : null,
+          transcriptReviewed: mode === "voice" && transcriptReviewed,
+        };
+        return [entry, ...prev.filter(item => item.id !== id)].slice(0, 100);
+      });
+    } catch (error) {
+      console.error(error);
+      setMessage(error instanceof Error ? error.message : "Check that the backend is running.");
+    } finally { setStatus("idle"); }
   };
 
-  const pace = result ? getPaceFeedback(result.words_per_minute) : null;
-  const clarityScore = result ? calculateClarityScore(result) : null;
+  const correct = async () => {
+    if (busy || !text.trim() || !voiceReady) return;
+    setMessage(""); setCorrection(null); setStatus("correcting");
+    try { setCorrection(await checkGrammar(text)); navigate("report"); }
+    catch (error) {
+      console.error(error);
+      setMessage(error instanceof Error ? error.message : "Could not check grammar. Verify the backend is running.");
+    } finally { setStatus("idle"); }
+  };
 
-  // Progress Stats
-  const avgScore =
-    history.length > 0
-      ? Math.round(history.reduce((sum, item) => sum + item.clarityScore, 0) / history.length)
-      : 0;
-  const bestScore =
-    history.length > 0 ? Math.max(...history.map((item) => item.clarityScore)) : 0;
+  const coaching = result ? buildPracticePlan(result, correction?.original === text.trim() ? correction : null) : null;
+
+  const paceNote = result?.source === "voice"
+    ? (result.total_words < 20 || (result.duration_seconds ?? 0) < 15
+      ? "Short sample: record at least 15 seconds and 20 words before interpreting pace."
+      : "Estimated using transcribed words and the entire recording, including pauses.")
+    : "Speaking pace requires a voice recording; typed text has no speaking speed.";
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0f172a", color: "#f8fafc", padding: "2rem", fontFamily: "system-ui, sans-serif" }}>
-      <div style={{ maxWidth: "860px", margin: "0 auto" }}>
-        {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
-          <div>
-            <h1 style={{ fontSize: "2.25rem", margin: 0, fontWeight: 700 }}>Orator AI</h1>
-            <p style={{ color: "#94a3b8", margin: "0.25rem 0 0 0" }}>
-              Your AI Public Speaking Coach &amp; Simulator
-            </p>
-          </div>
-          <button
-            onClick={pickRandomTopic}
-            style={{
-              background: "#334155",
-              color: "#f8fafc",
-              border: "1px solid #475569",
-              padding: "0.6rem 1rem",
-              borderRadius: "8px",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            🎲 Random Practice Topic
-          </button>
+
+    <main className="orator-shell">
+      <aside className="orator-sidebar">
+        <div className="orator-brand">
+          <span className="orator-logo">O</span>
+          <div><strong>Orator AI</strong><small>Speaking coach</small></div>
         </div>
-
-        {/* Practice Topic Banner */}
-        {topic && (
-          <div style={{ background: "#1e1b4b", border: "1px solid #4338ca", padding: "1rem 1.25rem", borderRadius: "10px", marginBottom: "1rem" }}>
-            <div style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "#a5b4fc", fontWeight: 700 }}>
-              Practice Prompt
-            </div>
-            <div style={{ fontSize: "1.05rem", marginTop: "0.25rem", color: "#f8fafc" }}>{topic}</div>
+        <nav aria-label="Main navigation">
+          {([["dashboard","Overview"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
+            <button key={key} disabled={busy && key !== view}
+              aria-current={view === key ? "page" : undefined}
+              onClick={() => navigate(key)}>{label}</button>)}
+        </nav>
+        <p className="orator-local">Audio recognition runs on your device.</p>
+      </aside>
+      <div className="orator-main">
+        <header className="orator-top">
+          <span>Public speaking practice</span>
+          <span>{busy ? "Session in progress" : "Ready to practice"}</span>
+        </header>
+        <div hidden={view !== "dashboard"}>
+          <div className="orator-hero">
+            <h1>Build your speaking skills.</h1>
+            <p>Practice a speech, review your delivery and track your progress.</p>
+            <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
           </div>
-        )}
-
-        {/* Input Card */}
-        <div style={{ background: "#1e293b", padding: "1.5rem", borderRadius: "12px", border: "1px solid #334155" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", flexWrap: "wrap", gap: "0.5rem" }}>
-            <label style={{ fontWeight: 600 }}>Speech Transcript</label>
-            <button
-              onClick={toggleRecording}
-              style={{
-                background: isRecording ? "#e11d48" : "#059669",
-                color: "#fff",
-                border: "none",
-                padding: "0.5rem 1rem",
-                borderRadius: "8px",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {isRecording ? "⏹ Stop Recording" : "🎙 Start Speaking"}
-            </button>
-          </div>
-
-          <textarea
-            rows={5}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Mic button dabao aur bolo, ya yahan apni speech paste karo..."
-            style={{
-              width: "100%",
-              padding: "0.75rem",
-              borderRadius: "8px",
-              border: isRecording ? "1px solid #e11d48" : "1px solid #475569",
-              background: "#0f172a",
-              color: "#f8fafc",
-              marginBottom: "1rem",
-              boxSizing: "border-box",
-              fontSize: "0.95rem",
-            }}
-          />
-
-          <div style={{ display: "flex", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap" }}>
-            <div>
-              <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: 600 }}>
-                Duration (seconds)
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                style={{
-                  width: "130px",
-                  padding: "0.65rem",
-                  borderRadius: "8px",
-                  border: "1px solid #475569",
-                  background: "#0f172a",
-                  color: "#f8fafc",
-                }}
-              />
-            </div>
-
-            <button
-              onClick={handleAnalyze}
-              disabled={loading || isRecording}
-              style={{
-                background: loading || isRecording ? "#4f46e5" : "#6366f1",
-                color: "#fff",
-                border: "none",
-                padding: "0.7rem 1.75rem",
-                borderRadius: "8px",
-                fontWeight: 600,
-                cursor: loading || isRecording ? "not-allowed" : "pointer",
-              }}
-            >
-              {loading ? "Analyzing..." : "Analyze Speech"}
-            </button>
-          </div>
-
-          {error && <p style={{ color: "#f87171", marginTop: "1rem", marginBottom: 0 }}>{error}</p>}
+          <ProgressDashboard history={history}/>
         </div>
-
-        {/* Results Dashboard */}
-        {result && pace && clarityScore !== null && (
-          <div style={{ marginTop: "1.5rem" }}>
-            <h2 style={{ fontSize: "1.25rem", marginBottom: "1rem" }}>Coaching Report</h2>
-
-            {/* Top Hero Row: Clarity Score + Pace Feedback */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Overall Clarity Score</div>
-                <div style={{ fontSize: "2.5rem", fontWeight: 800, color: clarityScore >= 80 ? "#34d399" : clarityScore >= 60 ? "#fbbf24" : "#fb7185", marginTop: "0.25rem" }}>
-                  {clarityScore} / 100
-                </div>
-              </div>
-
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Speaking Pace</span>
-                  <span style={{ background: pace.color, color: "#0f172a", padding: "0.2rem 0.6rem", borderRadius: "999px", fontSize: "0.75rem", fontWeight: 700 }}>
-                    {pace.label}
-                  </span>
-                </div>
-                <div style={{ fontSize: "0.95rem", color: "#e2e8f0", marginTop: "0.6rem", lineHeight: 1.4 }}>
-                  {pace.tip}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat Cards Grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "1rem" }}>
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Words / Minute</div>
-                <div style={{ fontSize: "1.8rem", fontWeight: 700, color: "#818cf8", marginTop: "0.25rem" }}>
-                  {result.words_per_minute}
-                </div>
-              </div>
-
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Total Words</div>
-                <div style={{ fontSize: "1.8rem", fontWeight: 700, color: "#f8fafc", marginTop: "0.25rem" }}>
-                  {result.total_words}
-                </div>
-              </div>
-
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Filler Words</div>
-                <div style={{ fontSize: "1.8rem", fontWeight: 700, color: result.total_fillers > 0 ? "#fb7185" : "#34d399", marginTop: "0.25rem" }}>
-                  {result.total_fillers}
-                </div>
-              </div>
-
-              <div style={{ background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Vocab Diversity</div>
-                <div style={{ fontSize: "1.8rem", fontWeight: 700, color: "#34d399", marginTop: "0.25rem" }}>
-                  {result.vocabulary_diversity}%
-                </div>
-              </div>
-            </div>
-
-            {/* Highlighted Transcript Review */}
-            <div style={{ marginTop: "1rem", background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-              <div style={{ color: "#94a3b8", fontSize: "0.85rem", marginBottom: "0.5rem" }}>
-                Transcript Review (Filler words highlighted)
-              </div>
-              <p style={{ margin: 0, lineHeight: 1.7, color: "#e2e8f0", fontSize: "0.95rem" }}>
-                {renderHighlightedTranscript(text, result.filler_words || {})}
-              </p>
-            </div>
-
-            {/* Filler Words Badges */}
-            {Object.keys(result.filler_words || {}).length > 0 && (
-              <div style={{ marginTop: "1rem", background: "#1e293b", padding: "1.25rem", borderRadius: "12px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.85rem", marginBottom: "0.75rem" }}>
-                  Detected Filler Words
-                </div>
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                  {Object.entries(result.filler_words).map(([word, count]) => (
-                    <span
-                      key={word}
-                      style={{
-                        background: "#312e81",
-                        color: "#e0e7ff",
-                        padding: "0.35rem 0.75rem",
-                        borderRadius: "999px",
-                        fontSize: "0.9rem",
-                        fontWeight: 500,
-                      }}
-                    >
-                      "{word}" x {count}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+        <div hidden={view !== "practice"}>
+        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div><h1 style={{ margin: 0, lineHeight: 1.2, color: "#f8fafc" }}>Speaking studio</h1><p style={{ ...sub, margin: "6px 0 0" }}>Public speaking practice</p></div>
+          <button style={button} disabled={busy} onClick={() => { const options = TOPICS.filter(t => t !== topic); selectPractice(options[Math.floor(Math.random() * options.length)], null); }}>Random practice topic</button>
+        </header>
+        <PracticeStudio busy={busy} onApply={(prompt, target) => selectPractice(prompt, target, "voice")}/>
+        <section ref={practiceSection} style={card}>
+          {topic && <div style={{ borderLeft: "3px solid #5eead4", padding: "4px 12px", marginBottom: 16, overflowWrap: "anywhere" }}>
+            <strong>{topic}</strong>
+            {targetSeconds !== null && <p style={sub}>Suggested recording length: {targetSeconds} seconds. Stop whenever your answer is complete.</p>}
+            <button style={{ ...button, background: "#334155", marginTop: 8, padding: "8px 12px" }} disabled={busy} onClick={() => selectPractice("", null)}>Free practice</button>
+          </div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
+            <button style={{ ...button, background: mode === "text" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("text")}>Text Practice</button>
+            <button style={{ ...button, background: mode === "voice" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice")}>Voice Practice</button>
           </div>
-        )}
-
-        {/* Speech History & Progress Section */}
-        {history.length > 0 && (
-          <div style={{ marginTop: "2.5rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
-              <h2 style={{ fontSize: "1.25rem", margin: 0 }}>Speech History &amp; Progress</h2>
-              <button
-                onClick={clearAllHistory}
-                style={{
-                  background: "transparent",
-                  color: "#f87171",
-                  border: "1px solid #7f1d1d",
-                  padding: "0.35rem 0.75rem",
-                  borderRadius: "6px",
-                  fontSize: "0.8rem",
-                  cursor: "pointer",
-                }}
-              >
-                Clear All
-              </button>
-            </div>
-
-            {/* Quick Progress Stats */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
-              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Total Sessions</div>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700, marginTop: "0.2rem" }}>{history.length}</div>
+          {mode === "voice" && <>
+            <p style={sub}>Record only your own speech. Audio is processed on your device. A new model downloads on first use; English recordings up to 2 minutes are supported.</p>
+            <div style={{ ...grid, marginBottom: 12 }}>
+              <div>
+                <label htmlFor="speech-model" style={{ display: "block", marginBottom: 6 }}>Recognition model</label>
+                <select id="speech-model" value={speechModel} disabled={busy} onChange={event => setSpeechModel(event.target.value as SpeechModel)} style={{ width: "100%", padding: 9, borderRadius: 8, color: "#f8fafc", background: "#0f172a", border: "1px solid #64748b" }}>
+                  <option value="base">{MODEL_LABELS.base}</option>
+                  <option value="tiny">{MODEL_LABELS.tiny}</option>
+                </select>
               </div>
-              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Average Score</div>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#818cf8", marginTop: "0.2rem" }}>{avgScore} / 100</div>
-              </div>
-              <div style={{ background: "#1e293b", padding: "1rem", borderRadius: "10px", border: "1px solid #334155" }}>
-                <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Best Score</div>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#34d399", marginTop: "0.2rem" }}>{bestScore} / 100</div>
+              <div>
+                <label htmlFor="microphone-source" style={{ display: "block", marginBottom: 6 }}>Microphone</label>
+                <select id="microphone-source" value={micId} disabled={busy} onChange={event => setMicId(event.target.value)} style={{ width: "100%", padding: 9, borderRadius: 8, color: "#f8fafc", background: "#0f172a", border: "1px solid #64748b" }}>
+                  <option value="">Browser default</option>
+                  {microphones.map((mic, index) => <option key={mic.deviceId} value={mic.deviceId}>{mic.label || "Microphone " + (index + 1)}</option>)}
+                </select>
+                {microphones.length === 0 && <p style={sub}>Microphone choices may appear after recording permission is granted.</p>}
               </div>
             </div>
-
-            {/* History Table */}
-            <div style={{ background: "#1e293b", borderRadius: "12px", border: "1px solid #334155", overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.9rem" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid #334155", color: "#94a3b8" }}>
-                    <th style={{ padding: "0.75rem 1rem" }}>Date</th>
-                    <th style={{ padding: "0.75rem 1rem" }}>Topic</th>
-                    <th style={{ padding: "0.75rem 1rem" }}>Score</th>
-                    <th style={{ padding: "0.75rem 1rem" }}>WPM</th>
-                    <th style={{ padding: "0.75rem 1rem" }}>Fillers</th>
-                    <th style={{ padding: "0.75rem 1rem" }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((item) => (
-                    <tr key={item.id} style={{ borderBottom: "1px solid #0f172a" }}>
-                      <td style={{ padding: "0.75rem 1rem", color: "#cbd5e1", whiteSpace: "nowrap" }}>{item.date}</td>
-                      <td style={{ padding: "0.75rem 1rem", color: "#e2e8f0", maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {item.topic}
-                      </td>
-                      <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: item.clarityScore >= 80 ? "#34d399" : item.clarityScore >= 60 ? "#fbbf24" : "#fb7185" }}>
-                        {item.clarityScore}
-                      </td>
-                      <td style={{ padding: "0.75rem 1rem", color: "#818cf8" }}>{item.wpm}</td>
-                      <td style={{ padding: "0.75rem 1rem", color: item.totalFillers > 0 ? "#fb7185" : "#34d399" }}>
-                        {item.totalFillers}
-                      </td>
-                      <td style={{ padding: "0.75rem 1rem" }}>
-                        <button
-                          onClick={() => deleteHistoryItem(item.id)}
-                          style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "0.85rem" }}
-                          title="Delete"
-                        >
-                          ✕
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}><input type="checkbox" checked={noiseReduction} disabled={busy} onChange={event => setNoiseReduction(event.target.checked)}/> Request browser noise reduction and automatic microphone gain</label>
+            <p style={sub}>Base may improve recognition but uses more memory and processing time. Noise reduction support depends on the browser and cannot reliably remove other speakers.</p>
+            <button style={{ ...button, background: status === "recording" ? "#be123c" : "#047857" }} disabled={busy && status !== "recording"} onClick={status === "recording" ? stopRecording : startRecording}>
+              {status === "recording" ? "Stop recording" : "Start recording"}
+            </button>
+            <span style={{ marginLeft: 12 }}>{status === "recording" ? timer.toFixed(1) + " s" : duration !== null ? duration.toFixed(2) + " s recorded" : ""}</span>
+            {targetSeconds !== null && status === "recording" && <div style={{ marginTop: 10 }}>
+              <label htmlFor="answer-target" style={sub}>{timer >= targetSeconds ? "Suggested time reached — finish your thought." : "Suggested answer time: " + Math.max(0, targetSeconds - Math.floor(timer)) + " s remaining"}</label>
+              <progress id="answer-target" value={Math.min(timer, targetSeconds)} max={targetSeconds} style={{ display: "block", width: "100%", accentColor: "#5eead4" }}/>
+            </div>}
+            {micName && <p style={sub}>Recorded with: {micName}</p>}
+            {status === "recording" && inputMeterAvailable && <div style={{ marginTop: 8 }}>
+              <label htmlFor="input-meter" style={sub}>Live microphone signal</label>
+              <meter id="input-meter" min={0} max={1} value={inputLevel} style={{ width: "100%", height: 18, display: "block" }}/>
+            </div>}
+            {audioUrl && <>
+              <audio ref={audioPlayer} controls src={audioUrl} style={{ width: "100%", marginTop: 12 }} />
+              
+<button style={{ ...button, background: "#334155", marginTop: 8 }} disabled={busy} onClick={retryRecognition}>Transcribe this recording again</button>
+<a className="orator-download" href={audioUrl} download={"orator-recording."+(recordingBlob.current?.type.includes("mp4")?"m4a":recordingBlob.current?.type.includes("ogg")?"ogg":"webm")}>Save recording</a>
+            </>}
+            {lastModel && <p style={sub}>Transcript generated using {MODEL_LABELS[lastModel]}.</p>}
+            {audioQuality && qualityNotes(audioQuality).map(note => <p key={note} style={{ color: "#fde68a", fontSize: 14 }}>{note}</p>)}
+          </>}
+          <label htmlFor="transcript" style={{ display: "block", marginTop: 18, marginBottom: 8 }}>{mode === "text" ? "Text to check" : "Recognized speech transcript"}</label>
+          <textarea id="transcript" rows={5} value={text} readOnly={mode === "voice" && duration === null} disabled={busy} onChange={e => { setText(e.target.value); if (mode === "text") sessionId.current = null; setTranscriptReviewed(false); setResult(null); setCorrection(null); setMessage(""); }} placeholder={mode === "text" ? "Type or paste your speech..." : "Your recording will be transcribed after you stop."}
+            style={{ boxSizing: "border-box", width: "100%", padding: 12, borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 16 }} />
+          {mode === "voice" && duration !== null && <div style={{ marginTop: 12 }}>
+            <p style={{ ...sub, marginTop: 0 }}>Play your recording and edit recognition mistakes to match what you actually said. Do not fix your spoken grammar here; the grammar checker will do that separately.</p>
+            {warnings.length > 0 && <div role="alert" style={{ padding: 12, border: "1px solid #fca5a5", borderRadius: 8, background: "#33212c", color: "#fecaca" }}>
+              <strong>Transcript needs review</strong>
+              <ul style={{ marginBottom: 8 }}>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+              Correct the transcript using the recording or record again. Analysis is paused to avoid misleading metrics.
+            </div>}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 9, marginTop: 12, lineHeight: 1.5 }}>
+              <input type="checkbox" checked={transcriptReviewed} disabled={busy || !text.trim() || warnings.length > 0} onChange={event => {
+                setTranscriptReviewed(event.target.checked);
+                if (!event.target.checked) { setResult(null); setCorrection(null); }
+              }} style={{ marginTop: 5, accentColor: "#6ee7b7" }}/>
+              I listened to the recording and reviewed this transcript against my actual speech.
+            </label>
+          </div>}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+            <button style={button} disabled={busy || !text.trim() || !voiceReady} onClick={analyze}>{status === "analyzing" ? "Analyzing..." : "Analyze " + (mode === "text" ? "text" : "speech")}</button>
+            <button style={{ ...button, background: "#0f766e" }} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>{status === "correcting" ? "Checking grammar..." : "Check grammar"}</button>
           </div>
-        )}
+          {status === "transcribing" && <p role="status">Loading {MODEL_LABELS[speechModel]} / transcribing your audio. First use and longer recordings may take several minutes.</p>}
+          {status === "correcting" && <p role="status">Checking grammar with the local backend. First use may take a little longer.</p>}
+          {message && <p role="alert" style={{ color: "#fca5a5" }}>{message}</p>}
+        </section>
+
+
+        </div>
+        <div hidden={view !== "report"}>
+          <h1>Session report</h1>
+<button style={button} disabled={busy || (!result && !correction)} onClick={()=>window.print()}>Save report as PDF</button>
+          <div className="orator-report-actions">
+            <button style={button} disabled={busy} onClick={() => navigate("practice")}>Back to practice</button>
+            <button style={{...button,background:"#0f766e"}} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>Check grammar</button>
+          </div>
+          {status === "correcting" && <p role="status">Checking grammar...</p>}
+          {message && <p role="alert" style={{color:"#fca5a5"}}>{message}</p>}
+          {!result && !correction && <section style={card}>Record or type a speech to create a report.</section>}
+        {result && <section style={card}>
+          <h2 style={{ marginTop: 0, color: "#f8fafc" }}>{result.source === "voice" ? "Voice report" : "Text report"}</h2>
+          <div style={grid}>
+            {[["Total words", result.total_words], ["Distinct words", result.unique_words], ["Filler words in transcript", result.total_fillers], ["Vocabulary diversity", format(result.vocabulary_diversity, "%")], ["Recorded duration", format(result.duration_seconds, " s")], ["Estimated speaking pace", format(result.words_per_minute, " WPM")]].map(([name, value]) =>
+              <div key={name} style={{ background: "#0f172a", padding: 14, borderRadius: 10 }}><div style={sub}>{name}</div><strong style={{ fontSize: 20 }}>{value}</strong></div>)}
+          </div>
+          <p style={sub}>{paceNote}</p>
+          <p style={sub}>Filler counts depend on the transcript. Speech recognition can miss words and filler sounds. Distinct-word percentage is descriptive, not a quality score.</p>
+          {Object.keys(result.filler_words).length > 0 && <p>{Object.entries(result.filler_words).map(([word, count]) => word + " × " + count).join(" · ")}</p>}
+          <h3>Transcript review</h3>
+          <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{text.split(/(\s+)/).map((word, i) => Object.prototype.hasOwnProperty.call(result.filler_words, word.toLowerCase().replace(/[^a-z]/g, "")) ? <mark key={i}>{word}</mark> : word)}</p>
+        </section>}
+        {result && <StructurePanel text={text}/>}
+        {result?.source === "voice" && delivery && <DeliveryPanel report={delivery} onSeek={seekRecording}/>}
+        {correction && <section style={card}>
+          <h2 style={{ marginTop: 0, color: "#f8fafc" }}>Grammar review</h2>
+          <p style={sub}>Local LanguageTool checks and contextual tense rules. Review suggestions against your original meaning; the checker can miss mistakes or suggest unsuitable changes.</p>
+          <strong>Original</strong>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{correction.original}</p>
+          <strong style={{ color: "#6ee7b7" }}>Suggested version</strong>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{correction.corrected}</p>
+          <h3>Detected suggestions</h3>
+          {correction.issues.length === 0 ? (
+            <p style={{ color: "#6ee7b7" }}>No issues detected by the available checks.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {correction.issues.map((issue, index) => (
+                <div key={index} style={{ border: "1px solid #354761", background: "#0f172a", borderRadius: 10, padding: 14 }}>
+                  <div style={sub}>{issue.source}{issue.stage === "language_tool_draft" ? " · After initial corrections" : ""}</div>
+                  <p style={{ margin: "8px 0", overflowWrap: "anywhere" }}>
+                    <strong style={{ color: "#fca5a5" }}>{issue.text || "(Insertion)"}</strong>
+                    {issue.suggestions.length > 0 && <> → <strong style={{ color: "#6ee7b7" }}>{issue.suggestions.map(s => s || "(Remove)").join(" / ")}</strong></>}
+                  </p>
+                  <p style={{ margin: 0, lineHeight: 1.5 }}>{issue.message}</p>
+                </div>
+              ))}
+              <p style={sub}>Suggestions may overlap. This is not a grammar accuracy score.</p>
+            </div>
+          )}
+        </section>}
+        {coaching && <section style={card} aria-labelledby="coach-heading">
+          <h2 id="coach-heading" style={{ marginTop: 0, color: "#f8fafc" }}>Personalized practice coach</h2>
+          <p style={sub}>Practice guidance based on your current report and available grammar suggestions. Review the transcript first in Voice Practice.</p>
+          <div style={{ display: "grid", gap: 10 }}>
+            {coaching.tips.map(tip => (
+              <div key={tip.title} style={{ background: "#0f172a", border: "1px solid #354761", borderRadius: 10, padding: 14 }}>
+                <h3 style={{ margin: "0 0 8px", fontSize: 17, color: "#f8fafc" }}>{tip.title}</h3>
+                <p style={{ margin: "0 0 8px", lineHeight: 1.5 }}>{tip.observation}</p>
+                <p style={{ margin: 0, color: "#a7f3d0", lineHeight: 1.5 }}>{tip.action}</p>
+              </div>
+            ))}
+          </div>
+          <div style={{ borderLeft: "3px solid #6ee7b7", background: "#102e31", padding: 16, borderRadius: 8, marginTop: 16 }}>
+            <h3 style={{ margin: "0 0 8px", color: "#6ee7b7" }}>Your next practice exercise</h3>
+            {coaching.example && <p style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}>Suggested pattern: <strong>{coaching.example}</strong>. Use it only if it fits your intended meaning.</p>}
+            <p style={{ margin: 0, lineHeight: 1.6 }}>{coaching.exercise}</p>
+          </div>
+          <p style={sub}>This is rule-based guidance, not a confidence, pronunciation or proficiency score.</p>
+        </section>}
+
+
+        </div>
+        <div hidden={view !== "history"}>
+          {history.length === 0 && <section style={card}>No saved reports yet.</section>}
+        {history.length > 0 && <section style={card}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            
+<h2 style={{ color: "#f8fafc" }}>Practice history</h2>
+<button style={button} onClick={()=>{
+const cell=(v:unknown)=>{
+let s=String(v??"");
+if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
+return '"'+s.replace(/"/g,'""')+'"'
+};
+const rows=[["Date","Topic","Mode","Words","Estimated WPM","Fillers","Duration","Reviewed"],...history.map(h=>[h.date,h.topic,h.mode,h.words,h.wpm,h.fillers,h.durationSeconds,h.transcriptReviewed??false])];
+const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+const link=document.createElement("a");
+link.href=url;link.download="orator-history.csv";
+document.body.appendChild(link);link.click();link.remove();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+}}>Export CSV</button>
+            <button style={{ ...button, background: "#475569" }} onClick={() => { if (window.confirm("Clear practice history?")) setHistory([]); }}>Clear all</button>
+          </div>
+          <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+            <thead><tr>{["Date", "Topic", "Mode", "Words", "WPM", "Fillers", ""].map(label => <th key={label} style={{ padding: 8 }}>{label}</th>)}</tr></thead>
+            <tbody>{history.map(item => <tr key={item.id} style={{ borderTop: "1px solid #354761" }}>
+              <td style={{ padding: 8 }}>{item.date}</td><td>{item.topic}</td><td>{item.mode}{item.mode === "voice" && !item.transcriptReviewed && <span style={sub}> · older</span>}</td><td>{item.words}</td><td>{format(item.wpm)}</td><td>{item.fillers}</td>
+              <td><button aria-label="Delete session" title="Delete this report" onClick={() => setHistory(prev => prev.filter(entry => entry.id !== item.id))}>×</button></td>
+            </tr>)}</tbody>
+          </table></div>
+        </section>}
+        </div>
       </div>
-    </div>
+    </main>
   );
 }

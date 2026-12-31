@@ -1,0 +1,5 @@
+fastapi==0.170.2
+uvicorn==0.58.0
+pydantic==2.14.4
+spacy==3.8.21
+language-tool-python==4.0.0
