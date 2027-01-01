@@ -73,6 +73,7 @@ export default function App() {
   const [micName, setMicName] = useState("");
   const [noiseReduction, setNoiseReduction] = useState(true);
   const [inputLevel, setInputLevel] = useState(0);
+  const [livePitch, setLivePitch] = useState<number | null>(null);
   const [inputMeterAvailable, setInputMeterAvailable] = useState(false);
   const micMonitor = useRef<(() => void) | null>(null);
   const recordingBlob = useRef<Blob | null>(null);
@@ -127,6 +128,7 @@ export default function App() {
     micMonitor.current?.();
     micMonitor.current = null;
     setInputLevel(0);
+    setLivePitch(null);
     setInputMeterAvailable(false);
   };
 
@@ -227,7 +229,7 @@ export default function App() {
       };
       active.start();
       try {
-        micMonitor.current = monitorInput(mic, setInputLevel);
+        micMonitor.current = monitorInput(mic, setInputLevel, setLivePitch);
         setInputMeterAvailable(true);
       } catch { setInputMeterAvailable(false); }
       const started = performance.now();
@@ -403,6 +405,7 @@ export default function App() {
             {micName && <p style={sub}>Recorded with: {micName}</p>}
             {status === "recording" && inputMeterAvailable && <div style={{ marginTop: 8 }}>
               <label htmlFor="input-meter" style={sub}>Live microphone signal</label>
+<p style={sub}>Estimated live pitch: {livePitch === null ? "Uncertain" : livePitch.toFixed(0) + " Hz"}</p>
               <meter id="input-meter" min={0} max={1} value={inputLevel} style={{ width: "100%", height: 18, display: "block" }}/>
             </div>}
             {audioUrl && <>

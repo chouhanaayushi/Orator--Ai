@@ -44,7 +44,14 @@ export function DeliveryPanel({ report, onSeek }: { report: DeliveryAnalysis; on
       <div className="os-inset"><div className="os-label">Longest quiet interval</div><strong className="os-value">{usable ? formatSeconds(Math.max(0, ...intervals.map(x => x.end - x.start))) : "Uncertain"}</strong></div>
       <div className="os-inset"><div className="os-label">Relative level variation</div><strong className="os-value">{levelRangeDb === null ? "Uncertain" : levelRangeDb.toFixed(1) + " dB"}</strong></div>
     </div>
-    {!usable && <p className="os-warning">Not enough duration or energy contrast to estimate pauses. Try at least five seconds of clear speech in a quiet room; the waveform is still shown.</p>}
+    <div className="os-review-grid">
+        <div className="os-inset"><div className="os-label">Median pitch</div>
+        <strong className="os-value">{report.pitch ? report.pitch.medianHz.toFixed(0) + " Hz" : "Uncertain"}</strong></div>
+        <div className="os-inset"><div className="os-label">Pitch variation</div>
+        <strong className="os-value">{report.pitch ? report.pitch.variation.toFixed(1) + " semitones" : "Uncertain"}</strong></div>
+      </div>
+      <p className="os-note">Pitch estimates use periodic audio frames. Noise, music and other speakers can affect results. This is not a confidence or speaking-quality score.</p>
+      {!usable && <p className="os-warning">Not enough duration or energy contrast to estimate pauses. Try at least five seconds of clear speech in a quiet room; the waveform is still shown.</p>}
     <div className="os-waveform" role="img" aria-label="Relative audio energy across the recording; teal bars indicate sound level, orange shading indicates estimated internal quiet intervals">
       {bars.map((level, i) => <div key={i} className="os-wave-bar" style={{ height: Math.max(3, level * 100) + "%" }}/>)}
       {usable && duration > 0 && intervals.map(interval => <div key={interval.start} className="os-wave-quiet" style={{ left: interval.start / duration * 100 + "%", width: (interval.end - interval.start) / duration * 100 + "%" }}/>)}

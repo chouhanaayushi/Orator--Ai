@@ -1,3 +1,5 @@
+import { estimatePitch } from "./pitchAnalysis";
+
 export type AudioQuality = {
   rms: number;
   peak: number;
@@ -42,19 +44,21 @@ export function microphoneConstraints(deviceId: string, noiseReduction: boolean)
 }
 
 // Monitor the captured stream only; do not route it to the speakers.
-export function monitorInput(stream: MediaStream, onLevel: (level: number) => void): () => void {
+export function monitorInput(stream: MediaStream, onLevel: (level: number) => void, onPitch?: (pitch: number | null) => void): () => void {
   const context = new AudioContext();
   let interval: number | undefined;
   try {
     const input = context.createMediaStreamSource(stream);
     const analyser = context.createAnalyser();
-    analyser.fftSize = 1024;
+    analyser.fftSize = 4096;
+    let ticks = 0;
     input.connect(analyser);
     const frame = new Float32Array(analyser.fftSize);
     void context.resume().catch(() => {});
     interval = window.setInterval(() => {
       analyser.getFloatTimeDomainData(frame);
       onLevel(Math.min(1, measureAudio(frame).peak));
+      if (++ticks % 3 === 0) onPitch?.(estimatePitch(frame, context.sampleRate));
     }, 120);
     return () => {
       if (interval !== undefined) window.clearInterval(interval);

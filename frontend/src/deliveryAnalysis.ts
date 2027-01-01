@@ -1,3 +1,6 @@
+import { summarizePitch } from "./pitchAnalysis";
+import type { PitchSummary } from "./pitchAnalysis";
+
 export type QuietInterval = { start: number; end: number };
 export type DeliveryAnalysis = {
   duration: number;
@@ -7,6 +10,7 @@ export type DeliveryAnalysis = {
   levelRangeDb: number | null;
   contrastDb: number;
   usable: boolean;
+  pitch?: PitchSummary | null;
 };
 
 function percentile(values: number[], p: number) {
@@ -64,5 +68,5 @@ export function analyzeDelivery(pcm: Float32Array, sampleRate: number): Delivery
     const rms = Math.sqrt(slice.reduce((sum, x) => sum + x * x, 0) / Math.max(1, slice.length));
     return ref > 0 ? Math.min(1, rms / ref) : 0;
   });
-  return { duration, bars, intervals, quietSeconds: intervals.reduce((s, x) => s + x.end - x.start, 0), levelRangeDb, contrastDb, usable };
+  return { duration, bars, intervals, quietSeconds: intervals.reduce((s, x) => s + x.end - x.start, 0), levelRangeDb, contrastDb, usable, pitch: summarizePitch(pcm, sampleRate) };
 }
