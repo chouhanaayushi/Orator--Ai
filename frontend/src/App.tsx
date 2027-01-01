@@ -12,6 +12,7 @@ import { transcriptWarnings } from "./transcriptReview";
 import ProgressDashboard from "./ProgressDashboard";
 import type { PracticeSession } from "./progressData";
 import PracticeStudio from "./PracticeStudio";
+import ReadAloudReview from "./ReadAloudReview";
 import { DeliveryPanel, StructurePanel } from "./SpeechReview";
 import type { DeliveryAnalysis } from "./deliveryAnalysis";
 
@@ -468,6 +469,8 @@ export default function App() {
           <h3>Transcript review</h3>
           <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{text.split(/(\s+)/).map((word, i) => Object.prototype.hasOwnProperty.call(result.filler_words, word.toLowerCase().replace(/[^a-z]/g, "")) ? <mark key={i}>{word}</mark> : word)}</p>
         </section>}
+        
+        {result?.source === "voice" && <ReadAloudReview topic={topic} text={text}/>}
         {result && <StructurePanel text={text}/>}
         {result?.source === "voice" && delivery && <DeliveryPanel report={delivery} onSeek={seekRecording}/>}
         {correction && <section style={card}>

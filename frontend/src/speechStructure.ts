@@ -28,7 +28,7 @@ export function reviewStructure(text: string): StructureReview {
   return { opening: first, closing: last, sentences: parts.length, words, short: words < 40 || parts.length < 3, cues };
 }
 
-export type PracticeKind = "impromptu" | "interview" | "audience" | "debate";
+export type PracticeKind = "impromptu" | "interview" | "audience" | "debate" | "readaloud";
 export type PracticePrompt = { question: string; approach: string; followup?: string; debate?: { support: string; oppose: string } };
 
 export const PRACTICE_MODES: Record<PracticeKind, { title: string; prep: number; target: number; prompts: PracticePrompt[] }> = {
@@ -47,6 +47,26 @@ export const PRACTICE_MODES: Record<PracticeKind, { title: string; prep: number;
     { question: "Why are you interested in artificial intelligence?", approach: "Motivation → concrete experience → goal.", followup: "Which limitation of AI do you think is important?" },
   ] },
 
+
+  readaloud: {
+    title: "Read aloud",
+    prep: 20,
+    target: 30,
+    prompts: [
+      {
+        question: "Effective communication begins with listening. A good speaker explains complex ideas using simple language, meaningful examples, and thoughtful pauses. Regular practice helps us express our thoughts clearly and connect with different audiences.",
+        approach: "Read the passage exactly as written."
+      },
+      {
+        question: "Technology creates opportunities to solve difficult problems. Engineering students learn to combine creativity, curiosity, and practical knowledge. By working together and asking thoughtful questions, they can build useful solutions for their communities.",
+        approach: "Read the passage naturally without changing words."
+      },
+      {
+        question: "Leadership is not simply about giving instructions. It involves understanding people, accepting responsibility, and making thoughtful decisions. A responsible leader encourages teamwork and creates opportunities for everyone to contribute and learn.",
+        approach: "Read the passage and pause naturally between sentences."
+      }
+    ]
+  },
   debate: {
     title: "Debate practice",
     prep: 45,

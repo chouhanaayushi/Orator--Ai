@@ -7,7 +7,7 @@ type Props = {
   busy: boolean;
   onApply: (topic: string, targetSeconds: number) => boolean;
 };
-const kinds: PracticeKind[] = ["impromptu", "interview", "audience", "debate"];
+const kinds: PracticeKind[] = ["impromptu", "interview", "audience", "debate", "readaloud"];
 
 export default function PracticeStudio({ busy, onApply }: Props) {
   const [kind, setKind] = useState<PracticeKind>("impromptu");
