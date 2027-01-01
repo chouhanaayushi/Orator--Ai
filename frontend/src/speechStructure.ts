@@ -28,8 +28,8 @@ export function reviewStructure(text: string): StructureReview {
   return { opening: first, closing: last, sentences: parts.length, words, short: words < 40 || parts.length < 3, cues };
 }
 
-export type PracticeKind = "impromptu" | "interview" | "audience";
-export type PracticePrompt = { question: string; approach: string; followup?: string };
+export type PracticeKind = "impromptu" | "interview" | "audience" | "debate";
+export type PracticePrompt = { question: string; approach: string; followup?: string; debate?: { support: string; oppose: string } };
 
 export const PRACTICE_MODES: Record<PracticeKind, { title: string; prep: number; target: number; prompts: PracticePrompt[] }> = {
   impromptu: { title: "Impromptu speaking", prep: 20, target: 45, prompts: [
@@ -46,6 +46,38 @@ export const PRACTICE_MODES: Record<PracticeKind, { title: string; prep: number;
     { question: "Describe a time you worked with a team.", approach: "Situation → your role → action → result.", followup: "How did you respond to different opinions?" },
     { question: "Why are you interested in artificial intelligence?", approach: "Motivation → concrete experience → goal.", followup: "Which limitation of AI do you think is important?" },
   ] },
+
+  debate: {
+    title: "Debate practice",
+    prep: 45,
+    target: 60,
+    prompts: [
+      {
+        question: "AI tools should be allowed in education.",
+        approach: "Claim - reason - evidence - conclusion.",
+        debate: {
+          support: "AI may encourage students to depend on technology. How do you respond?",
+          oppose: "AI can make education more accessible. How do you respond?"
+        }
+      },
+      {
+        question: "Online learning is better than classroom learning.",
+        approach: "State your position and support it with examples.",
+        debate: {
+          support: "Classrooms provide direct interaction. How do you respond?",
+          oppose: "Online education offers greater flexibility. How do you respond?"
+        }
+      },
+      {
+        question: "Practical skills are more important than academic marks.",
+        approach: "Position - reasons - example - closing statement.",
+        debate: {
+          support: "Academic marks demonstrate subject knowledge. How do you respond?",
+          oppose: "Employers need practical abilities. How do you respond?"
+        }
+      }
+    ]
+  },
   audience: { title: "Virtual audience Q&A", prep: 10, target: 30, prompts: [
     { question: "Audience: What is the single most important idea you want us to remember?", approach: "Answer directly → one reason → takeaway.", followup: "Can you give us a simple example?" },
     { question: "Audience: Why should someone who disagrees with you consider your point?", approach: "Acknowledge their perspective → reason → respectful conclusion.", followup: "What evidence could change your own opinion?" },

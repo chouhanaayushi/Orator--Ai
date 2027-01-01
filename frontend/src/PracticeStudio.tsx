@@ -7,10 +7,12 @@ type Props = {
   busy: boolean;
   onApply: (topic: string, targetSeconds: number) => boolean;
 };
-const kinds: PracticeKind[] = ["impromptu", "interview", "audience"];
+const kinds: PracticeKind[] = ["impromptu", "interview", "audience", "debate"];
 
 export default function PracticeStudio({ busy, onApply }: Props) {
   const [kind, setKind] = useState<PracticeKind>("impromptu");
+
+  const [side, setSide] = useState<"support" | "oppose">("support");
   const [index, setIndex] = useState(0);
   const [followup, setFollowup] = useState(false);
   const [deadline, setDeadline] = useState<number | null>(null);
@@ -18,7 +20,13 @@ export default function PracticeStudio({ busy, onApply }: Props) {
   const [remaining, setRemaining] = useState(config.prep);
   const [ready, setReady] = useState(false);
   const prompt = config.prompts[index];
-  const question = followup && prompt.followup ? prompt.followup : prompt.question;
+
+  const debate = kind === "debate" ? prompt.debate : undefined;
+  const stance = side === "support" ? "FOR" : "AGAINST";
+  const question = debate
+    ? prompt.question + " | Position: " + stance + (followup ? " | Challenge: " + debate[side] : "")
+    : followup && prompt.followup ? prompt.followup : prompt.question;
+
 
   useEffect(() => {
     if (deadline === null) return;
@@ -53,11 +61,16 @@ export default function PracticeStudio({ busy, onApply }: Props) {
     <div className="os-studio-grid">
       <div className="os-inset">
         <div className="os-label">Practice prompt</div>
+
+        {debate && <div className="os-tabs">
+          <button type="button" disabled={busy} aria-pressed={side === "support"} onClick={() => {setSide("support"); setFollowup(false); resetPrep(config.prep);}}>FOR</button>
+          <button type="button" disabled={busy} aria-pressed={side === "oppose"} onClick={() => {setSide("oppose"); setFollowup(false); resetPrep(config.prep);}}>AGAINST</button>
+        </div>}
         <h3>{question}</h3>
-        <p>{followup ? "Answer the follow-up directly, using one specific detail." : prompt.approach}</p>
+        <p>{followup ? (debate ? "Acknowledge the opposing argument, rebut it using evidence, and restate your position." : "Answer the follow-up directly, using one specific detail.") : prompt.approach}</p>
         <div className="os-actions">
           <button type="button" disabled={busy} onClick={() => { setIndex((index + 1) % config.prompts.length); setFollowup(false); resetPrep(config.prep); }}>Next prompt</button>
-          {prompt.followup && <button type="button" disabled={busy} onClick={() => { setFollowup(!followup); resetPrep(config.prep); }}>{followup ? "Original question" : "Follow-up question"}</button>}
+          {(prompt.followup || debate) && <button type="button" disabled={busy} onClick={() => { setFollowup(!followup); resetPrep(config.prep); }}>{debate ? (followup ? "Opening argument" : "Counterargument") : (followup ? "Original question" : "Follow-up question")}</button>}
         </div>
       </div>
       <div className="os-inset os-timer">
