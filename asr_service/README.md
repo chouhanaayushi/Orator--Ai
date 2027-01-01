@@ -1,0 +1,6 @@
+# Orator AI — experimental ASR service
+This independent test service decodes English audio to 16 kHz mono PCM with FFmpeg, then runs the small Vosk English model. No credentials are hardcoded. Audio and transcripts are processed in memory only; the application does not save them. Use only recordings you have permission to process.
+
+Deploy a new Render **Web Service**, linked to branch `asr-test`, runtime Docker, root directory `asr_service`, Dockerfile `./Dockerfile`, free instance if available, HTTP health check `/health`. Configure a random secret `ASR_TOKEN` of at least 24 characters in the service's environment (never commit or share it). Do not change the existing Orator AI service or its main branch.
+
+Test `GET /health`. To test transcription, send a binary audio file to `POST /transcribe` with header `X-ASR-Token`. The /docs interface documents the request and accepts a binary file. One request at a time, maximum 3 MB and 30 seconds. Verify transcript against speech and check duration. The service is experimental; model performance and resource usage on Render Free are not yet verified. Free services share workspace runtime limits. Do not connect this service to the live app until tests succeed and privacy, timeouts, and abuse controls for the app-side proxy are implemented.
