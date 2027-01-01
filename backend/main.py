@@ -65,3 +65,107 @@ def grammar(request: GrammarRequest):
     except Exception:
         logging.getLogger(__name__).exception("Grammar engine failed")
         raise HTTPException(503, "Grammar engine unavailable.")
+
+"""Optional cloud speech-recognition proxy. No audio or transcript is saved."""
+import asyncio
+from collections import deque
+import json
+import os
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request as URLRequest, build_opener
+
+from fastapi import Request
+from starlette.concurrency import run_in_threadpool
+
+_ASR_URL = "https://orator-asr-test.onrender.com/transcribe"
+_ASR_MAX_BYTES = 3 * 1024 * 1024
+_ASR_ORIGINS = {
+    "https://orator-ai-rr3p.onrender.com",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+}
+_asr_gate = asyncio.Lock()
+_asr_calls: deque[float] = deque()
+
+
+def _asr_token():
+    return os.getenv("ASR_TOKEN", "").strip()
+
+
+@app.get("/api/v1/asr-status")
+def asr_status():
+    # Configuration status only; the remote service can still be asleep or unavailable.
+    return {"enabled": len(_asr_token()) >= 24, "max_recording_seconds": 30}
+
+
+class _NoASRRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _remote_asr(raw: bytes, token: str):
+    request = URLRequest(_ASR_URL, data=raw, method="POST", headers={
+        "Content-Type": "application/octet-stream",
+        "X-ASR-Token": token,
+        "Accept": "application/json",
+    })
+    try:
+        with build_opener(_NoASRRedirect()).open(request, timeout=125) as response:
+            payload = json.loads(response.read(16385))
+    except HTTPError as error:
+        if error.code in (400, 413, 422):
+            raise HTTPException(422, "Cloud recognition could not process this audio. Try a clear English recording under 30 seconds.")
+        if error.code == 429:
+            raise HTTPException(429, "Cloud speech engine is busy. Please retry in a minute.")
+        raise HTTPException(503, "Cloud recognition is unavailable. Use manual transcript or Whisper.")
+    except (URLError, TimeoutError, OSError, ValueError):
+        raise HTTPException(503, "Cloud recognition is unavailable or timed out. Use manual transcript or Whisper.")
+    if not isinstance(payload, dict):
+        raise HTTPException(502, "Invalid speech recognition response.")
+    text = payload.get("text")
+    duration = payload.get("duration_seconds")
+    if (not isinstance(text, str) or not text.strip() or len(text) > 4000
+            or isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not 1 <= duration <= 30
+            or payload.get("model") != "vosk-small-en-us"):
+        raise HTTPException(502, "Invalid speech recognition response.")
+    return {"text": text.strip(), "duration_seconds": duration,
+            "model": "vosk-small-en-us", "review_required": True}
+
+
+@app.post("/api/v1/transcribe")
+async def cloud_transcribe(request: Request):
+    token = _asr_token()
+    if len(token) < 24:
+        raise HTTPException(503, "Cloud recognition is not configured.")
+    if request.headers.get("origin") not in _ASR_ORIGINS:
+        raise HTTPException(403, "Unrecognized request origin.")
+    if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/octet-stream":
+        raise HTTPException(415, "Send a binary audio recording.")
+    try:
+        if int(request.headers.get("content-length", "0")) > _ASR_MAX_BYTES:
+            raise HTTPException(413, "Audio upload maximum is 3 MB.")
+    except ValueError:
+        raise HTTPException(400, "Invalid content length.")
+    if _asr_gate.locked():
+        raise HTTPException(429, "Cloud speech engine is busy. Please retry in a minute.")
+    async with _asr_gate:
+        now = time.monotonic()
+        while _asr_calls and _asr_calls[0] <= now - 3600:
+            _asr_calls.popleft()
+        if len(_asr_calls) >= 60 or sum(t > now - 60 for t in _asr_calls) >= 6:
+            raise HTTPException(429, "Shared cloud speech limit reached. Try again later or use manual transcript.")
+        _asr_calls.append(now)
+        raw = bytearray()
+        try:
+            async with asyncio.timeout(25):
+                async for chunk in request.stream():
+                    if len(raw) + len(chunk) > _ASR_MAX_BYTES:
+                        raise HTTPException(413, "Audio upload maximum is 3 MB.")
+                    raw.extend(chunk)
+        except TimeoutError:
+            raise HTTPException(408, "Audio upload timed out.")
+        if not raw:
+            raise HTTPException(422, "An audio recording is required.")
+        return await run_in_threadpool(_remote_asr, bytes(raw), token)
