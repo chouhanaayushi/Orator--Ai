@@ -17,6 +17,15 @@ import PracticeStudio from "./PracticeStudio";
 import ReadAloudReview from "./ReadAloudReview";
 import { DeliveryPanel, StructurePanel } from "./SpeechReview";
 import type { DeliveryAnalysis } from "./deliveryAnalysis";
+import { startLocalVideo } from "./videoRecorder";
+import type { LocalVideoCapture } from "./videoRecorder";
+import { VideoReview } from "./VideoReview";
+import type { VideoMark } from "./VideoReview";
+import { Academy } from "./Academy";
+import { AcademySession } from "./AcademySession";
+import type { Lesson } from "./academyData";
+import { VisualReview } from "./VisualReview";
+import type { VisualReport } from "./poseMetrics";
 
 type Mode = "text" | "voice";
 type RecognitionMode = SpeechModel | "browser" | "manual" | "server";
@@ -28,7 +37,7 @@ function defaultRecognition(): RecognitionMode {
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return mobile ? (browserAvailable() ? "browser" : "manual") : "base";
 }
-type View = "dashboard" | "practice" | "report" | "history";
+type View = "dashboard" | "practice" | "report" | "history" | "academy";
 type Result = {
   source: Mode;
   duration_seconds: number | null;
@@ -39,7 +48,7 @@ type Result = {
   words_per_minute: number | null;
   vocabulary_diversity: number | null;
 };
-type History = PracticeSession;
+type History = PracticeSession & {camera?: boolean};
 const KEY = "orator_ai_verified_history_v1";
 const API = API_BASE + "/analyze";
 const TOPICS = [
@@ -64,6 +73,21 @@ export default function App() {
     window.scrollTo(0,0);
   };
   const [mode, setMode] = useState<Mode>("text");
+  // Video is an optional local layer over the existing voice pipeline.
+  const [videoMode, setVideoMode] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"user" | "environment">("user");
+  const [cameraName, setCameraName] = useState("");
+  const [videoRecord, setVideoRecord] = useState<{url:string;mime:string} | null>(null);
+  const [videoNotice, setVideoNotice] = useState("");
+  const [videoMarks, setVideoMarks] = useState<VideoMark[]>([]);
+  const [videoChecks, setVideoChecks] = useState<string[]>([]);
+  const [visualReport, setVisualReport] = useState<VisualReport | null>(null);
+  const [academyLesson, setAcademyLesson] = useState<Lesson | null>(null);
+  const [academyChecks, setAcademyChecks] = useState<string[]>([]);
+  const cameraPreview = useRef<HTMLVideoElement | null>(null);
+  const videoPlayer = useRef<HTMLVideoElement | null>(null);
+  const videoCapture = useRef<LocalVideoCapture | null>(null);
+  const videoUrlRef = useRef("");
   const [text, setText] = useState("");
   const [topic, setTopic] = useState("");
   const [targetSeconds, setTargetSeconds] = useState<number | null>(null);
@@ -118,6 +142,10 @@ export default function App() {
     alive.current = true;
     return () => {
       alive.current = false;
+      videoCapture.current?.cancel();
+      videoCapture.current = null;
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+      videoUrlRef.current = "";
       browserSession.current?.cancel();
       if (timerId.current !== null) window.clearInterval(timerId.current);
       if (recorder.current?.state === "recording") {
@@ -144,6 +172,32 @@ export default function App() {
     return () => devices.removeEventListener("devicechange", refreshDevices);
   }, []);
 
+  useEffect(() => {
+    const preview = cameraPreview.current;
+    if (!preview) return;
+    preview.srcObject = videoMode && status === "recording" ? stream.current : null;
+    if (preview.srcObject) void preview.play().catch(() => {});
+    return () => { preview.srcObject = null; };
+  }, [videoMode, status]);
+
+  const seekVideo = (seconds: number) => {
+    const player = videoPlayer.current;
+    if (!player) return;
+    setView("practice");
+    requestAnimationFrame(() => {
+      try { player.currentTime = seconds; player.scrollIntoView({behavior:"smooth",block:"center"}); }
+      catch { setVideoNotice("Use the video player to seek to the selected time."); }
+    });
+  };
+  const videoReviewProps = {
+    url: videoRecord?.url || "", mime: videoRecord?.mime || "", player: videoPlayer,
+    marks: videoMarks, checks: videoChecks, busy,
+    onMark: (mark: VideoMark) => setVideoMarks(prev => prev.length < 30 ? [...prev,mark].sort((a,b)=>a.seconds-b.seconds) : prev),
+    onRemove: (index: number) => setVideoMarks(prev=>prev.filter((_,i)=>i!==index)),
+    onToggle: (item:string, checked:boolean) => setVideoChecks(prev=>checked ? [...new Set([...prev,item])] : prev.filter(x=>x!==item)),
+    onSeek: seekVideo,
+  };
+
   const stopMonitor = () => {
     micMonitor.current?.();
     micMonitor.current = null;
@@ -152,7 +206,13 @@ export default function App() {
     setInputMeterAvailable(false);
   };
 
-  const reset = () => {
+  const reset = (preserveLesson = false) => {
+    setVisualReport(null); setAcademyChecks([]);
+    if (!preserveLesson) setAcademyLesson(null);
+    videoCapture.current?.cancel(); videoCapture.current = null;
+    if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+    videoUrlRef.current = "";
+    setVideoRecord(null); setVideoNotice(""); setCameraName(""); setVideoMarks([]); setVideoChecks([]);
     recordingBlob.current = null;
     setAudioQuality(null);
     setDelivery(null);
@@ -165,9 +225,10 @@ export default function App() {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = "";
   };
-  const chooseMode = (next: Mode) => {
-    if (busy || next === mode) return;
-    reset(); setMode(next);
+  const chooseMode = (next: Mode, video = false) => {
+    if (busy || (next === mode && videoMode === video)) return;
+    if ((recordingBlob.current || text.trim() || result) && !window.confirm("Switch practice mode? The current recording and draft will be cleared.")) return;
+    reset(); setMode(next); setVideoMode(video);
   };
   const selectPractice = (nextTopic: string, target: number | null, nextMode: Mode = mode) => {
     if (busy) return false;
@@ -176,6 +237,7 @@ export default function App() {
     setTopic(nextTopic);
     setTargetSeconds(target);
     setMode(nextMode);
+    if (nextMode === "text") setVideoMode(false);
     setView("practice");
     requestAnimationFrame(() => practiceSection.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     return true;
@@ -196,6 +258,7 @@ export default function App() {
       if (timerId.current !== null) window.clearInterval(timerId.current);
       timerId.current = null;
       setStatus("transcribing");
+      void videoCapture.current?.finish();
       active.stop();
     }
   };
@@ -211,16 +274,26 @@ export default function App() {
     if (selected === "browser" && !window.confirm("Browser speech recognition may send your voice to a recognition service online. Continue? Cancel uses manual transcription instead.")) {
       selected = "manual"; setSpeechModel("manual");
     }
-    reset(); setStatus("starting");
+    reset(true); setStatus("starting");
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(micId, noiseReduction) });
+      const mic = await navigator.mediaDevices.getUserMedia({
+        audio: microphoneConstraints(micId, noiseReduction),
+        video: videoMode ? {facingMode:{ideal:cameraFacing},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}} : false,
+      });
       if (!alive.current) { mic.getTracks().forEach(t => t.stop()); return; }
       stream.current = mic;
       setMicName(mic.getAudioTracks()[0]?.label || "Selected microphone");
       void navigator.mediaDevices.enumerateDevices().then(list => {
         if (alive.current) setMicrophones(list.filter(item => item.kind === "audioinput" && item.deviceId && item.deviceId !== "default" && item.deviceId !== "communications"));
       }).catch(() => {});
-      const active = new MediaRecorder(mic);
+      if (videoMode) {
+        if (!mic.getVideoTracks().length) throw new Error("No camera track was available. Check camera permission or choose Voice Practice.");
+        const track = mic.getVideoTracks()[0];
+        setCameraName(track.label || "Selected camera");
+        videoCapture.current = startLocalVideo(mic);
+      }
+      // Only audio tracks enter recognizeAudio / the cloud proxy. Never send video.
+      const active = new MediaRecorder(videoMode ? new MediaStream(mic.getAudioTracks()) : mic);
       recorder.current = active;
       const chunks: Blob[] = [];
       active.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
@@ -231,7 +304,17 @@ export default function App() {
         if (timerId.current !== null) window.clearInterval(timerId.current);
         timerId.current = null;
         if (alive.current) stopMonitor();
+        const capture = videoCapture.current;
+        videoCapture.current = null;
+        const capturedVideo = capture ? await capture.finish() : null;
         mic.getTracks().forEach(t => t.stop());
+        if (alive.current && capture) {
+          if (capturedVideo?.size) {
+            const localUrl = URL.createObjectURL(capturedVideo);
+            videoUrlRef.current = localUrl;
+            setVideoRecord({url:localUrl,mime:capturedVideo.type});
+          } else setVideoNotice("Video could not be saved on this device. The independent audio recording can still be reviewed. Try Voice Practice if camera recording is unsupported.");
+        }
         stream.current = null;
         if (!alive.current) return;
         setStatus("transcribing");
@@ -254,6 +337,7 @@ export default function App() {
           browserSession.current?.cancel(); browserSession.current = null;
           if (timerId.current !== null) window.clearInterval(timerId.current);
           stopMonitor();
+          videoCapture.current?.cancel(); videoCapture.current = null;
           mic.getTracks().forEach(t => t.stop());
           setStatus("idle");
         }
@@ -273,6 +357,7 @@ export default function App() {
       }, 200);
     } catch (error) {
       stopMonitor();
+      videoCapture.current?.cancel(); videoCapture.current = null;
       stream.current?.getTracks().forEach(t => t.stop());
       stream.current = null;
       setStatus("idle");
@@ -379,6 +464,7 @@ export default function App() {
           wpm: data.words_per_minute, fillers: data.total_fillers,
           durationSeconds: mode === "voice" ? duration : null,
           transcriptReviewed: mode === "voice" && transcriptReviewed,
+          camera: videoMode && Boolean(videoRecord),
         };
         return [entry, ...prev.filter(item => item.id !== id)].slice(0, 100);
       });
@@ -415,7 +501,7 @@ export default function App() {
           <div><strong>Orator AI</strong><small>Speaking coach</small></div>
         </div>
         <nav aria-label="Main navigation">
-          {([["dashboard","Overview"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
+          {([["dashboard","Overview"],["academy","Speaking academy"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
             <button key={key} disabled={busy && key !== view}
               aria-current={view === key ? "page" : undefined}
               onClick={() => navigate(key)}>{label}</button>)}
@@ -431,9 +517,19 @@ export default function App() {
           <div className="orator-hero">
             <h1>Build your speaking skills.</h1>
             <p>Practice a speech, review your delivery and track your progress.</p>
-            <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
+            <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
+              <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
+              <button style={{...button,background:"#0f766e"}} onClick={() => navigate("academy")}>Open speaking academy</button>
+            </div>
           </div>
           <ProgressDashboard history={history}/>
+        </div>
+        <div hidden={view !== "academy"}>
+          <Academy visible={view === "academy"} onPractice={(lesson,video)=>{
+            const topicText=lesson.title+" — "+lesson.prompt+(lesson.reference?" Read: "+lesson.reference:"");
+            if(!selectPractice(topicText,lesson.target,"voice"))return false;
+            setVideoMode(video); setAcademyLesson(lesson); return true;
+          }}/>
         </div>
         <div hidden={view !== "practice"}>
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
@@ -449,9 +545,20 @@ export default function App() {
           </div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
             <button style={{ ...button, background: mode === "text" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("text")}>Text Practice</button>
-            <button style={{ ...button, background: mode === "voice" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice")}>Voice Practice</button>
+            <button style={{ ...button, background: mode === "voice" && !videoMode ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice")}>Voice Practice</button>
+            <button style={{ ...button, background: videoMode ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice", true)}>Video Practice</button>
           </div>
           {mode === "voice" && <>
+            {videoMode && <div style={{background:"#101c2e",border:"1px solid #354761",borderRadius:12,padding:14,marginBottom:16}}>
+              <label htmlFor="camera-facing" style={{display:"block",marginBottom:6}}>Camera</label>
+              <select id="camera-facing" value={cameraFacing} disabled={busy} onChange={e=>setCameraFacing(e.target.value as "user"|"environment")} style={{width:"100%",padding:9,borderRadius:8,color:"#f8fafc",background:"#0f172a",border:"1px solid #64748b"}}>
+                <option value="user">Front camera preferred</option><option value="environment">Back camera preferred</option>
+              </select>
+              <p style={sub}>Camera and microphone open only when you start recording. Your video stays in this tab; if you choose cloud speech recognition, only audio is uploaded with permission. Record only yourself. Save the video before starting a new session if you want to keep it.</p>
+              {status === "recording" && <video ref={cameraPreview} muted autoPlay playsInline aria-label="Live camera preview" style={{display:"block",width:"100%",maxHeight:360,background:"#080f1d",borderRadius:10,transform:cameraFacing==="user"?"scaleX(-1)":undefined}} />}
+              {cameraName && <p style={sub}>Camera: {cameraName}</p>}
+              {videoNotice && <p role="alert" style={{color:"#fde68a"}}>{videoNotice}</p>}
+            </div>}
             <p style={sub}>Record only your own speech. Cloud mode sends audio online with permission (English, up to 30 seconds). Whisper runs on-device; other modes support recordings up to 2 minutes. Manual mode uses no speech model.</p>
             <div style={{ ...grid, marginBottom: 12 }}>
               <div>
@@ -495,6 +602,8 @@ export default function App() {
 <button style={{ ...button, background: "#334155", marginTop: 8 }} disabled={busy || speechModel === "browser" || speechModel === "manual"} onClick={retryRecognition}>Transcribe this recording again</button>
 <a className="orator-download" href={audioUrl} download={"orator-recording."+(recordingBlob.current?.type.includes("mp4")?"m4a":recordingBlob.current?.type.includes("ogg")?"ogg":"webm")}>Save recording</a>
             </>}
+            {videoMode && <VideoReview {...videoReviewProps} />}
+            {videoMode && videoRecord && <VisualReview key={videoRecord.url} url={videoRecord.url} duration={duration} report={visualReport} onReport={setVisualReport} onSeek={seekVideo} disabled={busy} visible={view==="practice"} />}
             {lastModel && <p style={sub}>Transcript source: {MODEL_LABELS[lastModel]}.</p>}
             {audioQuality && qualityNotes(audioQuality).map(note => <p key={note} style={{ color: "#fde68a", fontSize: 14 }}>{note}</p>)}
           </>}
@@ -503,7 +612,7 @@ export default function App() {
             style={{ boxSizing: "border-box", width: "100%", padding: 12, borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 16 }} />
           {mode === "voice" && duration !== null && <div style={{ marginTop: 12 }}>
             <p style={{ ...sub, marginTop: 0 }}>Play your recording and edit recognition mistakes to match what you actually said. Do not fix your spoken grammar here; the grammar checker will do that separately.</p>
-            {warnings.length > 0 && <div role="alert" style={{ padding: 12, border: "1px solid #fca5a5", borderRadius: 8, background: "#33212c", color: "#fecaca" }}>
+            {status !== "transcribing" && warnings.length > 0 && <div role="alert" style={{ padding: 12, border: "1px solid #fca5a5", borderRadius: 8, background: "#33212c", color: "#fecaca" }}>
               <strong>Transcript needs review</strong>
               <ul style={{ marginBottom: 8 }}>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
               Correct the transcript using the recording or record again. Analysis is paused to avoid misleading metrics.
@@ -538,7 +647,7 @@ export default function App() {
           {message && <p role="alert" style={{color:"#fca5a5"}}>{message}</p>}
           {!result && !correction && <section style={card}>Record or type a speech to create a report.</section>}
         {result && <section style={card}>
-          <h2 style={{ marginTop: 0, color: "#f8fafc" }}>{result.source === "voice" ? "Voice report" : "Text report"}</h2>
+          <h2 style={{ marginTop: 0, color: "#f8fafc" }}>{result.source === "voice" ? (videoMode ? "Video practice · voice report" : "Voice report") : "Text report"}</h2>
           <div style={grid}>
             {[["Total words", result.total_words], ["Distinct words", result.unique_words], ["Filler words in transcript", result.total_fillers], ["Vocabulary diversity", format(result.vocabulary_diversity, "%")], ["Recorded duration", format(result.duration_seconds, " s")], ["Estimated speaking pace", format(result.words_per_minute, " WPM")]].map(([name, value]) =>
               <div key={name} style={{ background: "#0f172a", padding: 14, borderRadius: 10 }}><div style={sub}>{name}</div><strong style={{ fontSize: 20 }}>{value}</strong></div>)}
@@ -551,8 +660,11 @@ export default function App() {
         </section>}
         
         {result?.source === "voice" && <ReadAloudReview topic={topic} text={text}/>}
+        {academyLesson && (result || correction) && <AcademySession lesson={academyLesson} text={text} reviewed={transcriptReviewed} checks={academyChecks} onToggle={(item,checked)=>setAcademyChecks(prev=>checked?[...new Set([...prev,item])]:prev.filter(x=>x!==item))}/>}
         {result && <StructurePanel text={text}/>}
         {result?.source === "voice" && delivery && <DeliveryPanel report={delivery} onSeek={seekRecording}/>}
+        {videoMode && (result || correction) && <VideoReview {...videoReviewProps} reportOnly />}
+        {videoMode && (result || correction) && <VisualReview report={visualReport} onSeek={seekVideo} reportOnly />}
         {correction && <section style={card}>
           <h2 style={{ marginTop: 0, color: "#f8fafc" }}>Grammar review</h2>
           <p style={sub}>Local mode uses LanguageTool. Cloud mode uses limited contextual tense and subject-verb agreement checks. Review suggestions against your original meaning; the checker can miss mistakes or suggest unsuitable changes.</p>
@@ -613,7 +725,7 @@ let s=String(v??"");
 if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
 return '"'+s.replace(/"/g,'""')+'"'
 };
-const rows=[["Date","Topic","Mode","Words","Estimated WPM","Fillers","Duration","Reviewed"],...history.map(h=>[h.date,h.topic,h.mode,h.words,h.wpm,h.fillers,h.durationSeconds,h.transcriptReviewed??false])];
+const rows=[["Date","Topic","Mode","Words","Estimated WPM","Fillers","Duration","Reviewed"],...history.map(h=>[h.date,h.topic,h.camera?"video":h.mode,h.words,h.wpm,h.fillers,h.durationSeconds,h.transcriptReviewed??false])];
 const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
 const link=document.createElement("a");
 link.href=url;link.download="orator-history.csv";
@@ -625,7 +737,7 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
           <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
             <thead><tr>{["Date", "Topic", "Mode", "Words", "WPM", "Fillers", ""].map(label => <th key={label} style={{ padding: 8 }}>{label}</th>)}</tr></thead>
             <tbody>{history.map(item => <tr key={item.id} style={{ borderTop: "1px solid #354761" }}>
-              <td style={{ padding: 8 }}>{item.date}</td><td>{item.topic}</td><td>{item.mode}{item.mode === "voice" && !item.transcriptReviewed && <span style={sub}> Â· older</span>}</td><td>{item.words}</td><td>{format(item.wpm)}</td><td>{item.fillers}</td>
+              <td style={{ padding: 8 }}>{item.date}</td><td>{item.topic}</td><td>{item.camera?"video":item.mode}{item.mode === "voice" && !item.transcriptReviewed && <span style={sub}> Â· older</span>}</td><td>{item.words}</td><td>{format(item.wpm)}</td><td>{item.fillers}</td>
               <td><button aria-label="Delete session" title="Delete this report" onClick={() => setHistory(prev => prev.filter(entry => entry.id !== item.id))}>Ã—</button></td>
             </tr>)}</tbody>
           </table></div>
