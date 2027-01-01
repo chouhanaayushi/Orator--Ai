@@ -448,9 +448,9 @@ export default function App() {
 
         </div>
         <div hidden={view !== "report"}>
-          <h1>Session report</h1>
-<button style={button} disabled={busy || (!result && !correction)} onClick={()=>window.print()}>Save report as PDF</button>
-          <div className="orator-report-actions">
+          <h1>Orator AI - Session report</h1>
+<div className="orator-report-actions">
+            <button style={button} disabled={busy || (!result && !correction)} onClick={()=>window.print()}>Save report as PDF</button>
             <button style={button} disabled={busy} onClick={() => navigate("practice")}>Back to practice</button>
             <button style={{...button,background:"#0f766e"}} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>Check grammar</button>
           </div>

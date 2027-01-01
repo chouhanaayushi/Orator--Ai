@@ -50,3 +50,38 @@ body,#root,.orator-shell,.orator-main{display:block!important;background:white!i
 .orator-main .os-wave-quiet{background:#fde68a!important;print-color-adjust:exact}
 .orator-main h2,.orator-main h3{break-after:avoid}
 }
+
+
+/* Final report and responsive polish */
+.orator-report-actions {
+  align-items: center;
+  margin: 14px 0 20px;
+}
+.orator-main {
+  overflow-wrap: anywhere;
+}
+.orator-hero {
+  box-shadow: 0 12px 32px #00000020;
+}
+.orator-shell button {
+  transition: background-color .15s;
+}
+@media(max-width: 570px) {
+  .orator-report-actions button {
+    flex: 1 1 140px;
+  }
+  .orator-sidebar nav button {
+    font-size: 14px;
+  }
+}
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .orator-main section {
+    padding: 12px !important;
+    margin-top: 10px !important;
+  }
+  .orator-main .os-inset,
+  .orator-main .os-waveform {
+    break-inside: avoid;
+  }
+}
