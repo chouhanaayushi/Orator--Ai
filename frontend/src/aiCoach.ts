@@ -38,6 +38,7 @@ export async function checkGrammar(text: string): Promise<GrammarResult> {
   try {
     response = await fetch(API_BASE + "/grammar", {
       method: "POST",
+      signal: AbortSignal.timeout(90000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: input }),
     });

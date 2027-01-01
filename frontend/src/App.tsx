@@ -1,4 +1,4 @@
-﻿import "./oratorLayout.css";
+import "./oratorLayout.css";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { API_BASE, checkGrammar } from "./aiCoach";
@@ -469,7 +469,7 @@ export default function App() {
         {result?.source === "voice" && delivery && <DeliveryPanel report={delivery} onSeek={seekRecording}/>}
         {correction && <section style={card}>
           <h2 style={{ marginTop: 0, color: "#f8fafc" }}>Grammar review</h2>
-          <p style={sub}>Local LanguageTool checks and contextual tense rules. Review suggestions against your original meaning; the checker can miss mistakes or suggest unsuitable changes.</p>
+          <p style={sub}>Local mode uses LanguageTool. Cloud mode uses limited contextual tense and subject-verb agreement checks. Review suggestions against your original meaning; the checker can miss mistakes or suggest unsuitable changes.</p>
           <strong>Original</strong>
           <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{correction.original}</p>
           <strong style={{ color: "#6ee7b7" }}>Suggested version</strong>

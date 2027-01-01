@@ -1,3 +1,4 @@
+import os
 import atexit
 import re
 from functools import lru_cache
@@ -75,7 +76,71 @@ def tense_suggestions(text):
     return issues
 
 
+
+def analyze_light_grammar(text):
+    issues = tense_suggestions(text)
+    for issue in issues:
+        issue["stage"] = "original"
+
+    used = {i["offset"] for i in issues}
+
+    for sentence in get_nlp()(text).sents:
+        if any(t.is_quote or t.text == "?" for t in sentence):
+            continue
+
+        for verb in sentence:
+            if verb.idx in used:
+                continue
+            if verb.pos_ != "VERB" or verb.tag_ not in ("VB", "VBP", "VBZ"):
+                continue
+            if any(c.dep_.startswith("aux") for c in verb.children):
+                continue
+
+            subject = next((c for c in verb.children if c.dep_ == "nsubj"), None)
+            if subject is None:
+                continue
+
+            pronoun = subject.text.lower()
+            if pronoun in ("he", "she", "it"):
+                tag = "VBZ"
+            elif pronoun in ("i", "you", "we", "they"):
+                tag = "VBP"
+            else:
+                continue
+
+            forms = getInflection(verb.lemma_, tag=tag)
+            if not forms or forms[0].lower() == verb.text.lower():
+                continue
+
+            replacement = forms[0]
+            if verb.text[0].isupper():
+                replacement = replacement.capitalize()
+
+            issues.append({
+                "source": "Subject-verb agreement rule",
+                "stage": "original",
+                "text": verb.text,
+                "offset": verb.idx,
+                "length": len(verb.text),
+                "message": "Check subject-verb agreement.",
+                "suggestions": [replacement]
+            })
+
+    corrected = text
+    for issue in sorted(issues, key=lambda x: x["offset"], reverse=True):
+        i = issue["offset"]
+        corrected = corrected[:i] + issue["suggestions"][0] + corrected[i + issue["length"]:]
+
+    return {
+        "original": text,
+        "language_tool_draft": text,
+        "corrected": corrected,
+        "issues": issues
+    }
+
 def analyze_grammar(text):
+    if os.getenv("ORATOR_LIGHT_GRAMMAR") == "1":
+        return analyze_light_grammar(text)
     with lock:
         matches = get_tool().check(text)
         issues = [
