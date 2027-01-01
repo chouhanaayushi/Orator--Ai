@@ -237,3 +237,5 @@ orator-history*.csv
 *session*report*.pdf
 *.webm
 *.wav
+
+*.coach-backup

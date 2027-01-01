@@ -1,4 +1,4 @@
-export const API_BASE = "http://127.0.0.1:8001/api/v1";
+export const API_BASE = import.meta.env.DEV ? "http://127.0.0.1:8001/api/v1" : "/api/v1";
 
 export type GrammarIssue = {
   source: string;

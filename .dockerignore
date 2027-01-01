@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist
+**/.env*
+**/*.bak
+**/*-backup
+**/*.log
+**/*.csv
+**/*.pdf
+**/*.webm
+**/*.wav
+.streamlit/secrets.toml

@@ -1,4 +1,4 @@
-import "./oratorLayout.css";
+﻿import "./oratorLayout.css";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { API_BASE, checkGrammar } from "./aiCoach";
@@ -397,7 +397,7 @@ export default function App() {
             </button>
             <span style={{ marginLeft: 12 }}>{status === "recording" ? timer.toFixed(1) + " s" : duration !== null ? duration.toFixed(2) + " s recorded" : ""}</span>
             {targetSeconds !== null && status === "recording" && <div style={{ marginTop: 10 }}>
-              <label htmlFor="answer-target" style={sub}>{timer >= targetSeconds ? "Suggested time reached — finish your thought." : "Suggested answer time: " + Math.max(0, targetSeconds - Math.floor(timer)) + " s remaining"}</label>
+              <label htmlFor="answer-target" style={sub}>{timer >= targetSeconds ? "Suggested time reached â€” finish your thought." : "Suggested answer time: " + Math.max(0, targetSeconds - Math.floor(timer)) + " s remaining"}</label>
               <progress id="answer-target" value={Math.min(timer, targetSeconds)} max={targetSeconds} style={{ display: "block", width: "100%", accentColor: "#5eead4" }}/>
             </div>}
             {micName && <p style={sub}>Recorded with: {micName}</p>}
@@ -414,7 +414,7 @@ export default function App() {
             {lastModel && <p style={sub}>Transcript generated using {MODEL_LABELS[lastModel]}.</p>}
             {audioQuality && qualityNotes(audioQuality).map(note => <p key={note} style={{ color: "#fde68a", fontSize: 14 }}>{note}</p>)}
           </>}
-          <label htmlFor="transcript" style={{ display: "block", marginTop: 18, marginBottom: 8 }}>{mode === "text" ? "Text to check" : "Recognized speech transcript"}</label>
+          <p style={sub}>Your transcript is sent to the analysis server. Avoid sharing sensitive personal information.</p><label htmlFor="transcript" style={{ display: "block", marginTop: 18, marginBottom: 8 }}>{mode === "text" ? "Text to check" : "Recognized speech transcript"}</label>
           <textarea id="transcript" rows={5} value={text} readOnly={mode === "voice" && duration === null} disabled={busy} onChange={e => { setText(e.target.value); if (mode === "text") sessionId.current = null; setTranscriptReviewed(false); setResult(null); setCorrection(null); setMessage(""); }} placeholder={mode === "text" ? "Type or paste your speech..." : "Your recording will be transcribed after you stop."}
             style={{ boxSizing: "border-box", width: "100%", padding: 12, borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 16 }} />
           {mode === "voice" && duration !== null && <div style={{ marginTop: 12 }}>
@@ -437,7 +437,7 @@ export default function App() {
             <button style={{ ...button, background: "#0f766e" }} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>{status === "correcting" ? "Checking grammar..." : "Check grammar"}</button>
           </div>
           {status === "transcribing" && <p role="status">Loading {MODEL_LABELS[speechModel]} / transcribing your audio. First use and longer recordings may take several minutes.</p>}
-          {status === "correcting" && <p role="status">Checking grammar with the local backend. First use may take a little longer.</p>}
+          {status === "correcting" && <p role="status">Checking grammar with the analysis server. First use may take a little longer.</p>}
           {message && <p role="alert" style={{ color: "#fca5a5" }}>{message}</p>}
         </section>
 
@@ -461,7 +461,7 @@ export default function App() {
           </div>
           <p style={sub}>{paceNote}</p>
           <p style={sub}>Filler counts depend on the transcript. Speech recognition can miss words and filler sounds. Distinct-word percentage is descriptive, not a quality score.</p>
-          {Object.keys(result.filler_words).length > 0 && <p>{Object.entries(result.filler_words).map(([word, count]) => word + " × " + count).join(" · ")}</p>}
+          {Object.keys(result.filler_words).length > 0 && <p>{Object.entries(result.filler_words).map(([word, count]) => word + " Ã— " + count).join(" Â· ")}</p>}
           <h3>Transcript review</h3>
           <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{text.split(/(\s+)/).map((word, i) => Object.prototype.hasOwnProperty.call(result.filler_words, word.toLowerCase().replace(/[^a-z]/g, "")) ? <mark key={i}>{word}</mark> : word)}</p>
         </section>}
@@ -481,10 +481,10 @@ export default function App() {
             <div style={{ display: "grid", gap: 10 }}>
               {correction.issues.map((issue, index) => (
                 <div key={index} style={{ border: "1px solid #354761", background: "#0f172a", borderRadius: 10, padding: 14 }}>
-                  <div style={sub}>{issue.source}{issue.stage === "language_tool_draft" ? " · After initial corrections" : ""}</div>
+                  <div style={sub}>{issue.source}{issue.stage === "language_tool_draft" ? " Â· After initial corrections" : ""}</div>
                   <p style={{ margin: "8px 0", overflowWrap: "anywhere" }}>
                     <strong style={{ color: "#fca5a5" }}>{issue.text || "(Insertion)"}</strong>
-                    {issue.suggestions.length > 0 && <> → <strong style={{ color: "#6ee7b7" }}>{issue.suggestions.map(s => s || "(Remove)").join(" / ")}</strong></>}
+                    {issue.suggestions.length > 0 && <> â†’ <strong style={{ color: "#6ee7b7" }}>{issue.suggestions.map(s => s || "(Remove)").join(" / ")}</strong></>}
                   </p>
                   <p style={{ margin: 0, lineHeight: 1.5 }}>{issue.message}</p>
                 </div>
@@ -539,8 +539,8 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
           <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
             <thead><tr>{["Date", "Topic", "Mode", "Words", "WPM", "Fillers", ""].map(label => <th key={label} style={{ padding: 8 }}>{label}</th>)}</tr></thead>
             <tbody>{history.map(item => <tr key={item.id} style={{ borderTop: "1px solid #354761" }}>
-              <td style={{ padding: 8 }}>{item.date}</td><td>{item.topic}</td><td>{item.mode}{item.mode === "voice" && !item.transcriptReviewed && <span style={sub}> · older</span>}</td><td>{item.words}</td><td>{format(item.wpm)}</td><td>{item.fillers}</td>
-              <td><button aria-label="Delete session" title="Delete this report" onClick={() => setHistory(prev => prev.filter(entry => entry.id !== item.id))}>×</button></td>
+              <td style={{ padding: 8 }}>{item.date}</td><td>{item.topic}</td><td>{item.mode}{item.mode === "voice" && !item.transcriptReviewed && <span style={sub}> Â· older</span>}</td><td>{item.words}</td><td>{format(item.wpm)}</td><td>{item.fillers}</td>
+              <td><button aria-label="Delete session" title="Delete this report" onClick={() => setHistory(prev => prev.filter(entry => entry.id !== item.id))}>Ã—</button></td>
             </tr>)}</tbody>
           </table></div>
         </section>}
@@ -549,3 +549,4 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
     </main>
   );
 }
+
