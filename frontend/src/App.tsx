@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { API_BASE, checkGrammar } from "./aiCoach";
 import type { GrammarResult } from "./aiCoach";
-import { MODEL_LABELS, transcribeRecording } from "./audioAnalysis";
+import { MODEL_LABELS as WHISPER_LABELS, inspectRecording, transcribePrepared } from "./audioAnalysis";
+import { browserAvailable, beginBrowserRecognition } from "./browserRecognition";
 import type { SpeechModel } from "./audioAnalysis";
 import { microphoneConstraints, monitorInput, qualityNotes } from "./voiceInput";
 import type { AudioQuality } from "./voiceInput";
@@ -17,6 +18,15 @@ import { DeliveryPanel, StructurePanel } from "./SpeechReview";
 import type { DeliveryAnalysis } from "./deliveryAnalysis";
 
 type Mode = "text" | "voice";
+type RecognitionMode = SpeechModel | "browser" | "manual";
+const MODEL_LABELS: Record<RecognitionMode, string> = {
+  ...WHISPER_LABELS, browser: "Mobile - browser speech recognition", manual: "Manual transcript - no speech model",
+};
+function defaultRecognition(): RecognitionMode {
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  return mobile ? (browserAvailable() ? "browser" : "manual") : "base";
+}
 type View = "dashboard" | "practice" | "report" | "history";
 type Result = {
   source: Mode;
@@ -66,8 +76,8 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null);
   const [correction, setCorrection] = useState<GrammarResult | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
-  const [speechModel, setSpeechModel] = useState<SpeechModel>("base");
-  const [lastModel, setLastModel] = useState<SpeechModel | null>(null);
+  const [speechModel, setSpeechModel] = useState<RecognitionMode>(defaultRecognition);
+  const [lastModel, setLastModel] = useState<RecognitionMode | null>(null);
   const [audioQuality, setAudioQuality] = useState<AudioQuality | null>(null);
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [micId, setMicId] = useState("");
@@ -87,6 +97,7 @@ export default function App() {
     } catch { return []; }
   });
   const recorder = useRef<MediaRecorder | null>(null);
+  const browserSession = useRef<ReturnType<typeof beginBrowserRecognition>>(null);
   const stream = useRef<MediaStream | null>(null);
   const timerId = useRef<number | null>(null);
   const urlRef = useRef("");
@@ -100,6 +111,7 @@ export default function App() {
     alive.current = true;
     return () => {
       alive.current = false;
+      browserSession.current?.cancel();
       if (timerId.current !== null) window.clearInterval(timerId.current);
       if (recorder.current?.state === "recording") {
         recorder.current.onstop = null;
@@ -185,6 +197,10 @@ export default function App() {
       setMessage("Microphone recording is unavailable. Use Chrome on localhost or HTTPS.");
       return;
     }
+    let selected = speechModel;
+    if (selected === "browser" && !window.confirm("Browser speech recognition may send your voice to a recognition service online. Continue? Cancel uses manual transcription instead.")) {
+      selected = "manual"; setSpeechModel("manual");
+    }
     reset(); setStatus("starting");
     try {
       const mic = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(micId, noiseReduction) });
@@ -199,6 +215,9 @@ export default function App() {
       const chunks: Blob[] = [];
       active.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       active.onstop = async () => {
+        const elapsed = (performance.now() - started) / 1000;
+        const pendingText = browserSession.current?.finish();
+        browserSession.current = null;
         if (timerId.current !== null) window.clearInterval(timerId.current);
         timerId.current = null;
         if (alive.current) stopMonitor();
@@ -212,7 +231,7 @@ export default function App() {
           const url = URL.createObjectURL(audio);
           urlRef.current = url; setAudioUrl(url);
           recordingBlob.current = audio;
-          await recognizeAudio(audio, speechModel);
+          await recognizeAudio(audio, selected, elapsed, await (pendingText ?? Promise.resolve("")));
         } catch (error) {
           console.error(error);
           setMessage(error instanceof Error ? error.message : "Transcription failed. Try again.");
@@ -222,6 +241,7 @@ export default function App() {
         setMessage("Microphone recording failed.");
         if (active.state === "recording") stopRecording();
         else {
+          browserSession.current?.cancel(); browserSession.current = null;
           if (timerId.current !== null) window.clearInterval(timerId.current);
           stopMonitor();
           mic.getTracks().forEach(t => t.stop());
@@ -229,11 +249,12 @@ export default function App() {
         }
       };
       active.start();
+      const started = performance.now();
+      if (selected === "browser") browserSession.current = beginBrowserRecognition();
       try {
         micMonitor.current = monitorInput(mic, setInputLevel, setLivePitch);
         setInputMeterAvailable(true);
       } catch { setInputMeterAvailable(false); }
-      const started = performance.now();
       setStatus("recording");
       timerId.current = window.setInterval(() => {
         const elapsed = (performance.now() - started) / 1000;
@@ -249,20 +270,39 @@ export default function App() {
     }
   };
 
-  async function recognizeAudio(audio: Blob, model: SpeechModel) {
-    const speech = await transcribeRecording(audio, model);
+  async function recognizeAudio(audio: Blob, model: RecognitionMode, elapsed?: number, browserText = "") {
+    let metrics: Awaited<ReturnType<typeof inspectRecording>>;
+    try { metrics = await inspectRecording(audio); }
+    catch (error) {
+      if (!alive.current) return;
+      if (elapsed === undefined || elapsed < 1) throw error;
+      setDuration(elapsed); setText(browserText); setLastModel(browserText ? "browser" : "manual");
+      setTranscriptReviewed(false);
+      setMessage("Audio metrics unavailable. Duration is estimated from the recording timer. Review playback and enter the exact transcript.");
+      return;
+    }
     if (!alive.current) return;
-    setText(speech.text);
-    setDuration(speech.seconds);
-    setAudioQuality(speech.quality);
-    setDelivery(speech.delivery);
-    setLastModel(speech.model);
+    setDuration(metrics.seconds); setAudioQuality(metrics.quality); setDelivery(metrics.delivery);
     setTranscriptReviewed(false);
+    if (model === "manual" || model === "browser") {
+      setText(browserText); setLastModel(browserText ? "browser" : "manual");
+      if (!browserText) setMessage("Listen to your recording and type the spoken words (keyboard voice typing is optional).");
+      return;
+    }
+    try {
+      const transcript = await transcribePrepared(metrics, model);
+      if (alive.current) { setText(transcript); setLastModel(model); }
+    } catch {
+      if (alive.current) {
+        setLastModel(previous => previous ?? "manual");
+        setMessage("Whisper could not finish. Listen to your recording and enter or review the transcript manually.");
+      }
+    }
   }
 
   const retryRecognition = async () => {
     const audio = recordingBlob.current;
-    if (!audio || busy) return;
+    if (!audio || busy || speechModel === "manual" || speechModel === "browser") return;
     if (text.trim() && !window.confirm("Replace the current transcript by transcribing this same recording again?")) return;
     setStatus("transcribing"); setMessage(""); setResult(null); setCorrection(null); setTranscriptReviewed(false);
     try { await recognizeAudio(audio, speechModel); }
@@ -343,7 +383,7 @@ export default function App() {
               aria-current={view === key ? "page" : undefined}
               onClick={() => navigate(key)}>{label}</button>)}
         </nav>
-        <p className="orator-local">Audio recognition runs on your device.</p>
+        <p className="orator-local">Whisper recognition runs locally; browser recognition may use an online service.</p>
       </aside>
       <div className="orator-main">
         <header className="orator-top">
@@ -375,11 +415,13 @@ export default function App() {
             <button style={{ ...button, background: mode === "voice" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice")}>Voice Practice</button>
           </div>
           {mode === "voice" && <>
-            <p style={sub}>Record only your own speech. Audio is processed on your device. A new model downloads on first use; English recordings up to 2 minutes are supported.</p>
+            <p style={sub}>Record only your own speech. Whisper processes audio on-device and downloads a model. Browser recognition may process audio online; manual mode uses no speech model. English recordings up to 2 minutes are supported.</p>
             <div style={{ ...grid, marginBottom: 12 }}>
               <div>
                 <label htmlFor="speech-model" style={{ display: "block", marginBottom: 6 }}>Recognition model</label>
-                <select id="speech-model" value={speechModel} disabled={busy} onChange={event => setSpeechModel(event.target.value as SpeechModel)} style={{ width: "100%", padding: 9, borderRadius: 8, color: "#f8fafc", background: "#0f172a", border: "1px solid #64748b" }}>
+                <select id="speech-model" value={speechModel} disabled={busy} onChange={event => setSpeechModel(event.target.value as RecognitionMode)} style={{ width: "100%", padding: 9, borderRadius: 8, color: "#f8fafc", background: "#0f172a", border: "1px solid #64748b" }}>
+                  <option value="browser" disabled={!browserAvailable()}>{MODEL_LABELS.browser}</option>
+                  <option value="manual">{MODEL_LABELS.manual}</option>
                   <option value="base">{MODEL_LABELS.base}</option>
                   <option value="tiny">{MODEL_LABELS.tiny}</option>
                 </select>
@@ -412,14 +454,14 @@ export default function App() {
             {audioUrl && <>
               <audio ref={audioPlayer} controls src={audioUrl} style={{ width: "100%", marginTop: 12 }} />
               
-<button style={{ ...button, background: "#334155", marginTop: 8 }} disabled={busy} onClick={retryRecognition}>Transcribe this recording again</button>
+<button style={{ ...button, background: "#334155", marginTop: 8 }} disabled={busy || speechModel === "browser" || speechModel === "manual"} onClick={retryRecognition}>Transcribe this recording again</button>
 <a className="orator-download" href={audioUrl} download={"orator-recording."+(recordingBlob.current?.type.includes("mp4")?"m4a":recordingBlob.current?.type.includes("ogg")?"ogg":"webm")}>Save recording</a>
             </>}
-            {lastModel && <p style={sub}>Transcript generated using {MODEL_LABELS[lastModel]}.</p>}
+            {lastModel && <p style={sub}>Transcript source: {MODEL_LABELS[lastModel]}.</p>}
             {audioQuality && qualityNotes(audioQuality).map(note => <p key={note} style={{ color: "#fde68a", fontSize: 14 }}>{note}</p>)}
           </>}
-          <p style={sub}>Your transcript is sent to the analysis server. Avoid sharing sensitive personal information.</p><label htmlFor="transcript" style={{ display: "block", marginTop: 18, marginBottom: 8 }}>{mode === "text" ? "Text to check" : "Recognized speech transcript"}</label>
-          <textarea id="transcript" rows={5} value={text} readOnly={mode === "voice" && duration === null} disabled={busy} onChange={e => { setText(e.target.value); if (mode === "text") sessionId.current = null; setTranscriptReviewed(false); setResult(null); setCorrection(null); setMessage(""); }} placeholder={mode === "text" ? "Type or paste your speech..." : "Your recording will be transcribed after you stop."}
+          <p style={sub}>Your transcript is sent to the analysis server. Avoid sharing sensitive personal information.</p><label htmlFor="transcript" style={{ display: "block", marginTop: 18, marginBottom: 8 }}>{mode === "text" ? "Text to check" : "Speech transcript"}</label>
+          <textarea id="transcript" rows={5} value={text} readOnly={mode === "voice" && duration === null} disabled={busy} onChange={e => { setText(e.target.value); if (mode === "text") sessionId.current = null; setTranscriptReviewed(false); setResult(null); setCorrection(null); setMessage(""); }} placeholder={mode === "text" ? "Type or paste your speech..." : "After recording, enter or review the actual spoken words."}
             style={{ boxSizing: "border-box", width: "100%", padding: 12, borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 16 }} />
           {mode === "voice" && duration !== null && <div style={{ marginTop: 12 }}>
             <p style={{ ...sub, marginTop: 0 }}>Play your recording and edit recognition mistakes to match what you actually said. Do not fix your spoken grammar here; the grammar checker will do that separately.</p>
@@ -440,7 +482,7 @@ export default function App() {
             <button style={button} disabled={busy || !text.trim() || !voiceReady} onClick={analyze}>{status === "analyzing" ? "Analyzing..." : "Analyze " + (mode === "text" ? "text" : "speech")}</button>
             <button style={{ ...button, background: "#0f766e" }} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>{status === "correcting" ? "Checking grammar..." : "Check grammar"}</button>
           </div>
-          {status === "transcribing" && <p role="status">Loading {MODEL_LABELS[speechModel]} / transcribing your audio. First use and longer recordings may take several minutes.</p>}
+          {status === "transcribing" && <p role="status">{speechModel === "browser" || speechModel === "manual" ? "Preparing recording and transcript..." : "Loading " + MODEL_LABELS[speechModel] + " / transcribing your audio. First use may take several minutes."}</p>}
           {status === "correcting" && <p role="status">Checking grammar with the analysis server. First use may take a little longer.</p>}
           {message && <p role="alert" style={{ color: "#fca5a5" }}>{message}</p>}
         </section>
