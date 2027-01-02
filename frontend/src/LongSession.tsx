@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { measureAudio, prepareRecognitionAudio } from "./voiceInput";
 import { transcribeCloud, confirmCloudUpload } from "./cloudRecognition";
+import VirtualStage from "./VirtualStage";
 import { LONG_RATE, openLongSession, listLongSections, saveLongSection, saveLongReview,
   clearLongSession, readLongAudio, sectionWav, wavSamples, longMetrics, wavHeader } from "./longSessionStore";
 import type { LongSection } from "./longSessionStore";
@@ -41,7 +42,8 @@ function transcribeLocal(worker: Worker, pcm: Float32Array): Promise<string> {
   });
 }
 
-export default function LongSession({onBusy,disabled}: {onBusy:(b:boolean)=>void;disabled:boolean}) {
+export default function LongSession({onBusy,disabled,visible}: {onBusy:(b:boolean)=>void;disabled:boolean;visible:boolean}) {
+  const [stageOpen,setStageOpen]=useState(false);
   const [phase,setPhase]=useState<Phase>("loading");
   const [sections,setSections]=useState<LongSection[]>([]);
   const [minutes,setMinutes]=useState(60);
@@ -272,6 +274,8 @@ export default function LongSession({onBusy,disabled}: {onBusy:(b:boolean)=>void
   return <>
     <h1>Long session studio</h1>
     <p style={sub}>Record debates, podcasts and extended speeches. Record first, then transcribe locally on your own device, without paying for a cloud model.</p>
+    <button style={btn} disabled={locked} onClick={()=>setStageOpen(v=>!v)}>{stageOpen?"Hide virtual audience":"Show 3D stage for this long session"}</button>
+    {visible && stageOpen && <VirtualStage title="Long speech or podcast rehearsal" status={phase==="recording"?"recording":phase==="idle"?"idle":"processing"} timer={phase==="recording"?captureTime:metrics.seconds} timerLabel="Saved audio duration" level={null} model="On-device English Whisper after recording" limit={minutes*60} onStart={()=>void start()} onStop={()=>stopCapture.current?.()} canStart={!locked && !!db.current && sections.length===0}/>}
     <section style={panel}>
       <h2>Continuous audio recording</h2>
       <label htmlFor="long-minutes">Maximum session length</label>

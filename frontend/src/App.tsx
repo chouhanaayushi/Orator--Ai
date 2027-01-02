@@ -22,6 +22,8 @@ import ProgressDashboard from "./ProgressDashboard";
 import type { PracticeSession } from "./progressData";
 import PracticeStudio from "./PracticeStudio";
 import LongSession from "./LongSession";
+import VirtualStage from "./VirtualStage";
+import InstallApp from "./InstallApp";
 import ReadAloudReview from "./ReadAloudReview";
 import { DeliveryPanel, StructurePanel } from "./SpeechReview";
 import type { DeliveryAnalysis } from "./deliveryAnalysis";
@@ -54,7 +56,7 @@ function defaultRecognition(): RecognitionMode {
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return mobile ? (browserAvailable() ? "browser" : "manual") : "base";
 }
-type View = "dashboard" | "practice" | "report" | "history" | "academy" | "training" | "long";
+type View = "dashboard" | "practice" | "report" | "history" | "academy" | "training" | "long" | "stage";
 type Result = {
   source: Mode;
   duration_seconds: number | null;
@@ -256,6 +258,14 @@ export default function App() {
     if (busy || (next === mode && videoMode === video)) return;
     if ((recordingBlob.current || text.trim() || result) && !window.confirm("Switch practice mode? The current recording and draft will be cleared.")) return;
     reset(); setMode(next); setVideoMode(video);
+  };
+  const enterStage = () => {
+    if (busy) return;
+    if (mode !== "voice" || videoMode) {
+      if ((recordingBlob.current || text.trim() || result) && !window.confirm("Open voice stage practice? The current unsaved practice will be cleared.")) return;
+      reset(); setMode("voice"); setVideoMode(false);
+    }
+    navigate("stage");
   };
   const selectPractice = (nextTopic: string, target: number | null, nextMode: Mode = mode) => {
     if (busy) return false;
@@ -564,11 +574,12 @@ export default function App() {
           <div><strong>Orator AI</strong><small>Speaking coach</small></div>
         </div>
         <nav aria-label="Main navigation">
-          {([["dashboard","Overview"],["academy","Speaking academy"],["training","Personal training"],["practice","Speaking studio"],["long","Long session studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
+          {([["dashboard","Overview"],["academy","Speaking academy"],["training","Personal training"],["stage","Virtual stage"],["practice","Speaking studio"],["long","Long session studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
             <button key={key} disabled={busy && key !== view}
               aria-current={view === key ? "page" : undefined}
-              onClick={() => navigate(key)}>{label}</button>)}
+              onClick={() => key === "stage" ? enterStage() : navigate(key)}>{label}</button>)}
         </nav>
+        <InstallApp/>
         <p className="orator-local">Whisper runs on-device. Cloud and browser recognition may process audio online.</p>
       </aside>
       <div className="orator-main">
@@ -578,9 +589,10 @@ export default function App() {
         </header>
         <div hidden={view !== "dashboard"}>
           <div className="orator-hero">
-            <h1>Build your speaking skills.</h1>
-            <p>Practice a speech, review your delivery and track your progress.</p>
+            <h1>Speak on a global stage.</h1>
+            <p>Step into a virtual auditorium, rehearse your speech, review your delivery and track your progress.</p>
             <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
+              <button style={{...button,background:"#65e6d0",color:"#092430"}} onClick={enterStage}>Enter virtual stage</button>
               <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
               <button style={{...button,background:"#0f766e"}} onClick={() => navigate("long")}>Open long session studio</button>
               <button style={{...button,background:"#0f766e"}} onClick={() => navigate("academy")}>Open speaking academy</button>
@@ -599,24 +611,26 @@ export default function App() {
         <div hidden={view !== "training"}>
           <TrainingHub visible={view==="training"} completed={completedDays} history={history} busy={busy} onDay={beginDay} onArena={beginArena} onNote={beginNote}/>
         </div>
-        <div hidden={view !== "long"}><LongSession onBusy={setLongBusy} disabled={status !== "idle"}/></div>
-        <div hidden={view !== "practice"}>
-        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+        <div hidden={view !== "long"}><LongSession onBusy={setLongBusy} disabled={status !== "idle"} visible={view === "long"}/></div>
+        <div hidden={view !== "practice" && view !== "stage"}>
+        {view === "stage" && <VirtualStage title={topic || undefined} status={status} timer={timer} level={inputMeterAvailable ? inputLevel : null} model={MODEL_LABELS[speechModel]} limit={recordingLimit(speechModel)} onStart={()=>void startRecording()} onStop={stopRecording} onLong={()=>navigate("long")} canStart={!busy && mode==="voice"}/>}
+        {view === "practice" && <><header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
           <div><h1 style={{ margin: 0, lineHeight: 1.2, color: "#f8fafc" }}>Speaking studio</h1><p style={{ ...sub, margin: "6px 0 0" }}>Public speaking practice</p></div>
           <button style={button} disabled={busy} onClick={() => { const options = TOPICS.filter(t => t !== topic); selectPractice(options[Math.floor(Math.random() * options.length)], null); }}>Random practice topic</button>
         </header>
-        <PracticeStudio busy={busy} onApply={(prompt, target) => selectPractice(prompt, target, "voice")}/>
+        <PracticeStudio busy={busy} onApply={(prompt, target) => selectPractice(prompt, target, "voice")}/></>}
         <section ref={practiceSection} style={card}>
           {topic && <div style={{ borderLeft: "3px solid #5eead4", padding: "4px 12px", marginBottom: 16, overflowWrap: "anywhere" }}>
             <strong>{topic}</strong>
             {effectiveTarget !== null && <p style={sub}>Suggested recording length: {effectiveTarget} seconds. {isCloudModel(speechModel) && targetSeconds !== null && targetSeconds > targetLimit(speechModel) ? "Cloud mode: practise in short sections. Use on-device or manual mode for a longer uninterrupted take." : "Stop whenever your answer is complete."}</p>}
             <button style={{ ...button, background: "#334155", marginTop: 8, padding: "8px 12px" }} disabled={busy} onClick={() => selectPractice("", null)}>Free practice</button>
           </div>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
+          {view === "stage" && <h2 style={{marginTop:0,color:"#f8fafc"}}>Speech recognition &amp; transcript</h2>}
+          {view !== "stage" && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
             <button style={{ ...button, background: mode === "text" ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("text")}>Text Practice</button>
             <button style={{ ...button, background: mode === "voice" && !videoMode ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice")}>Voice Practice</button>
             <button style={{ ...button, background: videoMode ? "#6366f1" : "#334155" }} disabled={busy} onClick={() => chooseMode("voice", true)}>Video Practice</button>
-          </div>
+          </div>}
           {mode === "voice" && <>
             {videoMode && <div style={{background:"#101c2e",border:"1px solid #354761",borderRadius:12,padding:14,marginBottom:16}}>
               <label htmlFor="camera-facing" style={{display:"block",marginBottom:6}}>Camera</label>
