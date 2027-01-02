@@ -10,6 +10,13 @@ import type { SpeechModel } from "./audioAnalysis";
 import { microphoneConstraints, monitorInput, qualityNotes } from "./voiceInput";
 import type { AudioQuality } from "./voiceInput";
 import { buildPracticePlan } from "./practiceCoach";
+import { FocusedCoach } from "./FocusedCoach";
+import type { Take } from "./focusMetrics";
+import { compareReference } from "./academyReview";
+import { TrainingHub } from "./TrainingHub";
+import { ArenaReview, DayReview } from "./TrainingReview";
+import { ARENAS, topicFor } from "./trainingData";
+import type { Arena, ArenaKind, Day } from "./trainingData";
 import { transcriptWarnings } from "./transcriptReview";
 import ProgressDashboard from "./ProgressDashboard";
 import type { PracticeSession } from "./progressData";
@@ -37,7 +44,7 @@ function defaultRecognition(): RecognitionMode {
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return mobile ? (browserAvailable() ? "browser" : "manual") : "base";
 }
-type View = "dashboard" | "practice" | "report" | "history" | "academy";
+type View = "dashboard" | "practice" | "report" | "history" | "academy" | "training";
 type Result = {
   source: Mode;
   duration_seconds: number | null;
@@ -84,6 +91,15 @@ export default function App() {
   const [visualReport, setVisualReport] = useState<VisualReport | null>(null);
   const [academyLesson, setAcademyLesson] = useState<Lesson | null>(null);
   const [academyChecks, setAcademyChecks] = useState<string[]>([]);
+  const [previousTake, setPreviousTake] = useState<Take | null>(null);
+  const [arenaSession, setArenaSession] = useState<Arena | null>(null);
+  const [trainingDay, setTrainingDay] = useState<Day | null>(null);
+  const [completedDays, setCompletedDays] = useState<number[]>(() => {
+    try { const x:unknown=JSON.parse(localStorage.getItem("orator_course_days_v2")||"[]");
+      return Array.isArray(x)?[...new Set<number>(x.filter((n):n is number=>typeof n==="number"&&Number.isInteger(n)&&n>=1&&n<=90))]:[];
+    } catch { return []; }
+  });
+  useEffect(()=>{try{localStorage.setItem("orator_course_days_v2",JSON.stringify(completedDays));}catch{}},[completedDays]);
   const cameraPreview = useRef<HTMLVideoElement | null>(null);
   const videoPlayer = useRef<HTMLVideoElement | null>(null);
   const videoCapture = useRef<LocalVideoCapture | null>(null);
@@ -208,7 +224,7 @@ export default function App() {
 
   const reset = (preserveLesson = false) => {
     setVisualReport(null); setAcademyChecks([]);
-    if (!preserveLesson) setAcademyLesson(null);
+    if (!preserveLesson) { setAcademyLesson(null); setPreviousTake(null); setArenaSession(null); setTrainingDay(null); }
     videoCapture.current?.cancel(); videoCapture.current = null;
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
     videoUrlRef.current = "";
@@ -241,6 +257,19 @@ export default function App() {
     setView("practice");
     requestAnimationFrame(() => practiceSection.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     return true;
+  };
+  const beginArena = (kind:ArenaKind,video:boolean) => {
+    const next:Arena={kind,round:1,question:ARENAS[kind].opening,answers:[],video};
+    if(!selectPractice(topicFor(next),25,"voice"))return false;
+    setVideoMode(video);setArenaSession(next);return true;
+  };
+  const beginDay = (day:Day,video:boolean) => {
+    if(!selectPractice("Day "+day.id+" · "+day.skill+" — "+day.prompt,day.seconds,"voice"))return false;
+    setTrainingDay(day);setVideoMode(video);return true;
+  };
+  const beginNote = (word:string,example:string) => {
+    if(!selectPractice("Vocabulary practice — Use "+word+" in your own sentence. Example: "+example,25,"voice"))return false;
+    setVideoMode(false);return true;
   };
   const seekRecording = (second: number) => {
     const player = audioPlayer.current;
@@ -484,7 +513,28 @@ export default function App() {
     } finally { setStatus("idle"); }
   };
 
-  const coaching = result ? buildPracticePlan(result, correction?.original === text.trim() ? correction : null) : null;
+  const verifiedGrammar = correction?.original === text.trim() ? correction : null;
+  const coaching = result ? buildPracticePlan(result, verifiedGrammar) : null;
+  const currentTake: Take | null = result ? {
+    metrics: result, model: lastModel, delivery,
+    reference: result.source === "voice" && transcriptReviewed && academyLesson?.reference ? compareReference(academyLesson.reference,text) : null,
+  } : null;
+  const retryTake = () => {
+    if (busy || !currentTake || currentTake.metrics.source !== "voice") return;
+    if (!selectPractice(topic, targetSeconds, "voice")) return;
+    setPreviousTake(currentTake);
+    setAcademyLesson(academyLesson);
+    setArenaSession(arenaSession);
+    setTrainingDay(trainingDay);
+    setVideoMode(videoMode);
+  };
+  const advanceArena = (question:string) => {
+    if(!arenaSession||arenaSession.round>=3||!result||result.source!=="voice"||!transcriptReviewed||busy)return;
+    const next:Arena={...arenaSession,round:arenaSession.round+1,question,answers:[...arenaSession.answers,{question:arenaSession.question,words:result.total_words,duration:result.duration_seconds,fillers:result.total_fillers}]};
+    if(!selectPractice(topicFor(next),25,"voice"))return;
+    setArenaSession(next);setVideoMode(next.video);
+  };
+  const effectiveTarget = targetSeconds === null ? null : Math.min(targetSeconds, mode === "voice" && speechModel === "server" ? 25 : 120);
 
   const paceNote = result?.source === "voice"
     ? (result.total_words < 20 || (result.duration_seconds ?? 0) < 15
@@ -501,7 +551,7 @@ export default function App() {
           <div><strong>Orator AI</strong><small>Speaking coach</small></div>
         </div>
         <nav aria-label="Main navigation">
-          {([["dashboard","Overview"],["academy","Speaking academy"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
+          {([["dashboard","Overview"],["academy","Speaking academy"],["training","Personal training"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
             <button key={key} disabled={busy && key !== view}
               aria-current={view === key ? "page" : undefined}
               onClick={() => navigate(key)}>{label}</button>)}
@@ -520,6 +570,7 @@ export default function App() {
             <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
               <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
               <button style={{...button,background:"#0f766e"}} onClick={() => navigate("academy")}>Open speaking academy</button>
+              <button style={{...button,background:"#0f766e"}} onClick={() => navigate("training")}>Open personal training</button>
             </div>
           </div>
           <ProgressDashboard history={history}/>
@@ -531,6 +582,9 @@ export default function App() {
             setVideoMode(video); setAcademyLesson(lesson); return true;
           }}/>
         </div>
+        <div hidden={view !== "training"}>
+          <TrainingHub visible={view==="training"} completed={completedDays} history={history} busy={busy} onDay={beginDay} onArena={beginArena} onNote={beginNote}/>
+        </div>
         <div hidden={view !== "practice"}>
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
           <div><h1 style={{ margin: 0, lineHeight: 1.2, color: "#f8fafc" }}>Speaking studio</h1><p style={{ ...sub, margin: "6px 0 0" }}>Public speaking practice</p></div>
@@ -540,7 +594,7 @@ export default function App() {
         <section ref={practiceSection} style={card}>
           {topic && <div style={{ borderLeft: "3px solid #5eead4", padding: "4px 12px", marginBottom: 16, overflowWrap: "anywhere" }}>
             <strong>{topic}</strong>
-            {targetSeconds !== null && <p style={sub}>Suggested recording length: {targetSeconds} seconds. Stop whenever your answer is complete.</p>}
+            {effectiveTarget !== null && <p style={sub}>Suggested recording length: {effectiveTarget} seconds. {speechModel === "server" && targetSeconds !== null && targetSeconds > 25 ? "Cloud mode: practise in short sections (up to 30 seconds each). Use on-device or manual mode for a longer uninterrupted take." : "Stop whenever your answer is complete."}</p>}
             <button style={{ ...button, background: "#334155", marginTop: 8, padding: "8px 12px" }} disabled={busy} onClick={() => selectPractice("", null)}>Free practice</button>
           </div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
@@ -586,9 +640,9 @@ export default function App() {
               {status === "recording" ? "Stop recording" : "Start recording"}
             </button>
             <span style={{ marginLeft: 12 }}>{status === "recording" ? timer.toFixed(1) + " s" : duration !== null ? duration.toFixed(2) + " s recorded" : ""}</span>
-            {targetSeconds !== null && status === "recording" && <div style={{ marginTop: 10 }}>
-              <label htmlFor="answer-target" style={sub}>{timer >= targetSeconds ? "Suggested time reached â€” finish your thought." : "Suggested answer time: " + Math.max(0, targetSeconds - Math.floor(timer)) + " s remaining"}</label>
-              <progress id="answer-target" value={Math.min(timer, targetSeconds)} max={targetSeconds} style={{ display: "block", width: "100%", accentColor: "#5eead4" }}/>
+            {effectiveTarget !== null && status === "recording" && <div style={{ marginTop: 10 }}>
+              <label htmlFor="answer-target" style={sub}>{timer >= effectiveTarget ? "Suggested time reached — finish your thought." : "Suggested answer time: " + Math.max(0, effectiveTarget - Math.floor(timer)) + " s remaining"}</label>
+              <progress id="answer-target" value={Math.min(timer, effectiveTarget)} max={effectiveTarget} style={{ display: "block", width: "100%", accentColor: "#5eead4" }}/>
             </div>}
             {micName && <p style={sub}>Recorded with: {micName}</p>}
             {status === "recording" && inputMeterAvailable && <div style={{ marginTop: 8 }}>
@@ -659,8 +713,11 @@ export default function App() {
           <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{text.split(/(\s+)/).map((word, i) => Object.prototype.hasOwnProperty.call(result.filler_words, word.toLowerCase().replace(/[^a-z]/g, "")) ? <mark key={i}>{word}</mark> : word)}</p>
         </section>}
         
+        {result?.source==="voice" && transcriptReviewed && arenaSession && <ArenaReview arena={arenaSession} metrics={result} text={text} visible={view==="report"} busy={busy} onAdvance={advanceArena}/>}
+        {result?.source==="voice" && trainingDay && <DayReview day={trainingDay} metrics={result} reviewed={transcriptReviewed} complete={completedDays.includes(trainingDay.id)} onComplete={()=>setCompletedDays(prev=>[...new Set([...prev,trainingDay.id])])}/>}
+        {currentTake && <FocusedCoach take={currentTake} grammar={verifiedGrammar} previous={previousTake} busy={busy} onRetry={retryTake}/>}
         {result?.source === "voice" && <ReadAloudReview topic={topic} text={text}/>}
-        {academyLesson && (result || correction) && <AcademySession lesson={academyLesson} text={text} reviewed={transcriptReviewed} checks={academyChecks} onToggle={(item,checked)=>setAcademyChecks(prev=>checked?[...new Set([...prev,item])]:prev.filter(x=>x!==item))}/>}
+        {academyLesson && (result || correction) && <AcademySession lesson={academyLesson} text={text} visible={view === "report"} reviewed={transcriptReviewed} checks={academyChecks} onToggle={(item,checked)=>setAcademyChecks(prev=>checked?[...new Set([...prev,item])]:prev.filter(x=>x!==item))}/>}
         {result && <StructurePanel text={text}/>}
         {result?.source === "voice" && delivery && <DeliveryPanel report={delivery} onSeek={seekRecording}/>}
         {videoMode && (result || correction) && <VideoReview {...videoReviewProps} reportOnly />}

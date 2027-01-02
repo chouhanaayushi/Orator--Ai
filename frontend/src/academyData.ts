@@ -25,3 +25,545 @@ lesson("club","Arenas","Speech club: impromptu round","Use point, reason, exampl
 lesson("keynote","Arenas","Keynote and storytelling","Link a meaningful story to a clear central idea. Open with relevance, develop evidence, and end with an action. Use several short takes to build a longer keynote.","What if one small habit could change how we approach a challenge?","Record the opening of a keynote on learning through practice.",["Relevant hook","Central idea","Promise to audience"],"What should the hook do?",["Connect to the main idea","Introduce unrelated facts","Replace the entire speech"],0,"The hook leads into the message."),
 lesson("debate","Arenas","Debate and Q&A","Give a clear position, support it, acknowledge a counterpoint, and respond respectfully. Don't invent sources or statistics.","Practical projects are useful, but theory also helps students understand why solutions work.","Should education include more practical projects? Give a reason, counterpoint and reply.",["Clear position","Reason or example","Respectful response"],"How should you handle a counterpoint?",["Ignore it","Acknowledge and respond","Attack the person"],1,"Respond to the argument, not the person.")
 ];
+
+// Additional original V2 lessons; existing saved lesson IDs remain unchanged.
+LESSONS.push(...[
+  {
+    "id": "v2-present-simple",
+    "category": "Grammar",
+    "title": "Present simple",
+    "concept": "Use for habits and general facts. Third-person singular usually adds -s.",
+    "example": "I practise every morning.",
+    "prompt": "Describe two daily habits.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "She ___ every day.",
+      "choices": [
+        "practise",
+        "practises",
+        "practising"
+      ],
+      "answer": 1,
+      "explanation": "She practises is present simple."
+    }
+  },
+  {
+    "id": "v2-present-continuous",
+    "category": "Grammar",
+    "title": "Present continuous",
+    "concept": "Use am/is/are + -ing for an activity in progress.",
+    "example": "We are preparing a presentation.",
+    "prompt": "Describe what you are doing today.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "They ___ preparing.",
+      "choices": [
+        "is",
+        "are",
+        "was"
+      ],
+      "answer": 1,
+      "explanation": "They are preparing."
+    }
+  },
+  {
+    "id": "v2-present-perfect",
+    "category": "Grammar",
+    "title": "Present perfect",
+    "concept": "Use have/has + past participle for experience or a result connected to now.",
+    "example": "I have completed my first rehearsal.",
+    "prompt": "Describe two things you have learned so far.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "I ___ finished the lesson.",
+      "choices": [
+        "have",
+        "has",
+        "am"
+      ],
+      "answer": 0,
+      "explanation": "I have finished."
+    }
+  },
+  {
+    "id": "v2-present-perfect-cont",
+    "category": "Grammar",
+    "title": "Present perfect continuous",
+    "concept": "Use have/has been + -ing for activity continuing into now or recently ending.",
+    "example": "I have been practising for a week.",
+    "prompt": "Describe a skill you have been developing.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "She has been ___ English.",
+      "choices": [
+        "learn",
+        "learned",
+        "learning"
+      ],
+      "answer": 2,
+      "explanation": "Been is followed by the -ing form here."
+    }
+  },
+  {
+    "id": "v2-past-simple",
+    "category": "Grammar",
+    "title": "Past simple",
+    "concept": "Use the past form for completed past events.",
+    "example": "Yesterday, I presented my idea.",
+    "prompt": "Tell a short story about yesterday.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Yesterday I ___ a speech.",
+      "choices": [
+        "gave",
+        "give",
+        "will give"
+      ],
+      "answer": 0,
+      "explanation": "Gave is the past form of give."
+    }
+  },
+  {
+    "id": "v2-past-continuous",
+    "category": "Grammar",
+    "title": "Past continuous",
+    "concept": "Use was/were + -ing for an activity in progress at a past time.",
+    "example": "I was preparing when the bell rang.",
+    "prompt": "Describe what was happening during an event.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "We ___ waiting when the event began.",
+      "choices": [
+        "was",
+        "were",
+        "are"
+      ],
+      "answer": 1,
+      "explanation": "We were waiting."
+    }
+  },
+  {
+    "id": "v2-past-perfect",
+    "category": "Grammar",
+    "title": "Past perfect",
+    "concept": "Use had + past participle for an earlier past event relative to another past event.",
+    "example": "I had rehearsed before the meeting began.",
+    "prompt": "Describe what you had prepared before a presentation.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "They had ___ before I arrived.",
+      "choices": [
+        "leave",
+        "left",
+        "leaving"
+      ],
+      "answer": 1,
+      "explanation": "Had left uses the past participle."
+    }
+  },
+  {
+    "id": "v2-past-perfect-cont",
+    "category": "Grammar",
+    "title": "Past perfect continuous",
+    "concept": "Use had been + -ing for an activity continuing up to a past point.",
+    "example": "I had been practising for an hour when the class started.",
+    "prompt": "Describe what you had been doing before an event.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "I had been ___ for an hour.",
+      "choices": [
+        "work",
+        "worked",
+        "working"
+      ],
+      "answer": 2,
+      "explanation": "Had been working expresses an earlier ongoing activity."
+    }
+  },
+  {
+    "id": "v2-future-simple",
+    "category": "Grammar",
+    "title": "Future simple",
+    "concept": "Use will + base verb for predictions, decisions and promises.",
+    "example": "I will practise again tomorrow.",
+    "prompt": "Make two realistic plans for tomorrow.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "I will ___ the idea.",
+      "choices": [
+        "explain",
+        "explains",
+        "explained"
+      ],
+      "answer": 0,
+      "explanation": "After will, use the base verb."
+    }
+  },
+  {
+    "id": "v2-future-continuous",
+    "category": "Grammar",
+    "title": "Future continuous",
+    "concept": "Use will be + -ing for an ongoing future action.",
+    "example": "At noon, I will be attending a workshop.",
+    "prompt": "Describe what you will be doing tomorrow at this time.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "I will be ___ at noon.",
+      "choices": [
+        "speak",
+        "speaking",
+        "spoke"
+      ],
+      "answer": 1,
+      "explanation": "Will be speaking is future continuous."
+    }
+  },
+  {
+    "id": "v2-future-perfect",
+    "category": "Grammar",
+    "title": "Future perfect",
+    "concept": "Use will have + past participle for completion before a future point.",
+    "example": "By Friday, I will have finished my draft.",
+    "prompt": "Describe something you expect to complete by next week.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "By noon, I will have ___ the draft.",
+      "choices": [
+        "finish",
+        "finished",
+        "finishing"
+      ],
+      "answer": 1,
+      "explanation": "Will have finished shows expected completion."
+    }
+  },
+  {
+    "id": "v2-future-perfect-cont",
+    "category": "Grammar",
+    "title": "Future perfect continuous",
+    "concept": "Use will have been + -ing for the duration of an activity up to a future point.",
+    "example": "By June, I will have been practising for six months.",
+    "prompt": "Describe how long you expect to have been working on a skill by a future date.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "I will have been ___ for two hours.",
+      "choices": [
+        "study",
+        "studied",
+        "studying"
+      ],
+      "answer": 2,
+      "explanation": "Will have been studying focuses on duration."
+    }
+  },
+  {
+    "id": "v2-pron-v-w",
+    "category": "Pronunciation",
+    "title": "V and W contrast",
+    "concept": "Listen for the distinction between words such as vest and west. Practise both slowly, then in a sentence.",
+    "example": "We visited a very welcoming village.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "We visited a very welcoming village. We viewed the wonderful valley from the west."
+  },
+  {
+    "id": "v2-pron-th",
+    "category": "Pronunciation",
+    "title": "TH sound contrasts",
+    "concept": "Listen to the contrast between think and sink, and then between then and den. Repeat carefully without forcing the sound.",
+    "example": "Think through the three themes.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "Think through the three themes. Then tell them what you think about those ideas."
+  },
+  {
+    "id": "v2-pron-s-sh",
+    "category": "Pronunciation",
+    "title": "S and SH contrast",
+    "concept": "Listen to words such as see and she. Practise the contrast in a meaningful phrase.",
+    "example": "She shared six simple suggestions.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "She shared six simple suggestions. We should select the best suggestion and share it."
+  },
+  {
+    "id": "v2-pron-finals",
+    "category": "Pronunciation",
+    "title": "Final consonants",
+    "concept": "Practise the last consonant in words such as point, asked and helped. Keep the sentence flowing.",
+    "example": "We asked for feedback and helped the team.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "We asked for feedback and helped the team. Each point supported the final message."
+  },
+  {
+    "id": "v2-pron-clusters",
+    "category": "Pronunciation",
+    "title": "Consonant clusters",
+    "concept": "Practise groups of consonants in words such as strong, speak and next. Start slowly and then join them in phrases.",
+    "example": "Strong speakers practise their next steps.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "Strong speakers practise their next steps. Explain the strengths of the plan and its practical results."
+  },
+  {
+    "id": "v2-pron-word-stress",
+    "category": "Pronunciation",
+    "title": "Word stress",
+    "concept": "Listen to which syllable carries emphasis in each word. Compare the reference with your own playback.",
+    "example": "Communication, opportunity and responsibility.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "Communication creates opportunity. Responsibility and curiosity help us develop practical solutions."
+  },
+  {
+    "id": "v2-pron-thought-groups",
+    "category": "Pronunciation",
+    "title": "Thought groups and pauses",
+    "concept": "Divide a long sentence into meaningful phrases. Pause between ideas, not randomly between words.",
+    "example": "When we understand a problem, we can create a solution.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "When we understand a problem, we can create a solution. First, explain the problem. Then, offer a useful example."
+  },
+  {
+    "id": "v2-pron-emphasis",
+    "category": "Pronunciation",
+    "title": "Sentence emphasis",
+    "concept": "Try the same line twice, emphasizing a different important word each time, and notice how the meaning changes.",
+    "example": "We can make a difference today.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "We can make a difference today. Small actions can create meaningful change. Every person can contribute."
+  },
+  {
+    "id": "v2-pron-intonation",
+    "category": "Pronunciation",
+    "title": "Questions and intonation",
+    "concept": "Listen to the melody of a statement and a question. Experiment with intonation that supports meaning.",
+    "example": "What can we learn from this experience?",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "What can we learn from this experience? Can we try a different approach? We can learn from each attempt."
+  },
+  {
+    "id": "v2-pron-shadowing",
+    "category": "Pronunciation",
+    "title": "Listening and shadowing practice",
+    "concept": "Listen to a short model, pause, repeat the phrase, and compare rhythm and clarity. Use any comfortable accent.",
+    "example": "Clear speech begins with a clear idea.",
+    "prompt": "Listen to the passage, then read the exact words aloud. Review the recording before analysis.",
+    "target": 25,
+    "checklist": [
+      "Follow the target pattern",
+      "Review the recording",
+      "Repeat with one change"
+    ],
+    "quiz": {
+      "question": "Which practice method is useful?",
+      "choices": [
+        "Listen, repeat and compare",
+        "Force a different accent",
+        "Rush through the passage"
+      ],
+      "answer": 0,
+      "explanation": "Listen and compare meaning, rhythm and clarity."
+    },
+    "reference": "Clear speech begins with a clear idea. Take a moment to organize your thoughts, explain one point, and connect it to your audience."
+  }
+]);

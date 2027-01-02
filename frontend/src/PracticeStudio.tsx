@@ -82,7 +82,7 @@ export default function PracticeStudio({ busy, onApply }: Props) {
           <button type="button" disabled={busy} onClick={() => resetPrep(config.prep)}>Reset</button>
         </div>
         {ready && <p role="status" className="os-positive">Preparation complete. Ready to speak?</p>}
-        <p>Suggested answer: {config.target} seconds.</p>
+        <p>Suggested answer: {config.target} seconds. With cloud recognition, practise in 25-second sections.</p>
       </div>
     </div>
     <div className="os-actions">
