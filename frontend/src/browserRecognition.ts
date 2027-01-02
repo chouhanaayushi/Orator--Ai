@@ -19,7 +19,7 @@ export function beginBrowserRecognition() {
   if (!C) return null;
   let engine: Recognition;
   try { engine = new C(); } catch { return null; }
-  engine.lang = "en-US";
+  engine.lang = "en-IN";
   engine.continuous = true;
   engine.interimResults = false;
   let transcript = "", done = false;
