@@ -21,6 +21,7 @@ import { transcriptWarnings } from "./transcriptReview";
 import ProgressDashboard from "./ProgressDashboard";
 import type { PracticeSession } from "./progressData";
 import PracticeStudio from "./PracticeStudio";
+import LongSession from "./LongSession";
 import ReadAloudReview from "./ReadAloudReview";
 import { DeliveryPanel, StructurePanel } from "./SpeechReview";
 import type { DeliveryAnalysis } from "./deliveryAnalysis";
@@ -53,7 +54,7 @@ function defaultRecognition(): RecognitionMode {
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return mobile ? (browserAvailable() ? "browser" : "manual") : "base";
 }
-type View = "dashboard" | "practice" | "report" | "history" | "academy" | "training";
+type View = "dashboard" | "practice" | "report" | "history" | "academy" | "training" | "long";
 type Result = {
   source: Mode;
   duration_seconds: number | null;
@@ -84,6 +85,7 @@ function format(value: number | null, suffix = "") { return value === null ? "No
 export default function App() {
 
   const [view,setView] = useState<View>("dashboard");
+  const [longBusy,setLongBusy] = useState(false);
   const navigate = (next:View) => {
     setView(next);
     window.scrollTo(0,0);
@@ -158,7 +160,7 @@ export default function App() {
   const timerId = useRef<number | null>(null);
   const urlRef = useRef("");
   const alive = useRef(true);
-  const busy = status !== "idle";
+  const busy = status !== "idle" || longBusy;
 
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify(history)); } catch { /* localStorage can be unavailable */ }
@@ -562,7 +564,7 @@ export default function App() {
           <div><strong>Orator AI</strong><small>Speaking coach</small></div>
         </div>
         <nav aria-label="Main navigation">
-          {([["dashboard","Overview"],["academy","Speaking academy"],["training","Personal training"],["practice","Speaking studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
+          {([["dashboard","Overview"],["academy","Speaking academy"],["training","Personal training"],["practice","Speaking studio"],["long","Long session studio"],["report","Session report"],["history","Practice history"]] as const).map(([key,label]) =>
             <button key={key} disabled={busy && key !== view}
               aria-current={view === key ? "page" : undefined}
               onClick={() => navigate(key)}>{label}</button>)}
@@ -580,6 +582,7 @@ export default function App() {
             <p>Practice a speech, review your delivery and track your progress.</p>
             <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
               <button style={button} onClick={() => navigate("practice")}>Open speaking studio</button>
+              <button style={{...button,background:"#0f766e"}} onClick={() => navigate("long")}>Open long session studio</button>
               <button style={{...button,background:"#0f766e"}} onClick={() => navigate("academy")}>Open speaking academy</button>
               <button style={{...button,background:"#0f766e"}} onClick={() => navigate("training")}>Open personal training</button>
             </div>
@@ -596,6 +599,7 @@ export default function App() {
         <div hidden={view !== "training"}>
           <TrainingHub visible={view==="training"} completed={completedDays} history={history} busy={busy} onDay={beginDay} onArena={beginArena} onNote={beginNote}/>
         </div>
+        <div hidden={view !== "long"}><LongSession onBusy={setLongBusy} disabled={status !== "idle"}/></div>
         <div hidden={view !== "practice"}>
         <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
           <div><h1 style={{ margin: 0, lineHeight: 1.2, color: "#f8fafc" }}>Speaking studio</h1><p style={{ ...sub, margin: "6px 0 0" }}>Public speaking practice</p></div>
