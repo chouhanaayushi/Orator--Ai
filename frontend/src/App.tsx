@@ -35,9 +35,18 @@ import { VisualReview } from "./VisualReview";
 import type { VisualReport } from "./poseMetrics";
 
 type Mode = "text" | "voice";
-type RecognitionMode = SpeechModel | "browser" | "manual" | "server";
+type RecognitionMode = SpeechModel | "browser" | "manual" | "server" | "server-whisper";
+function isCloudModel(model: RecognitionMode): model is "server" | "server-whisper" {
+  return model === "server" || model === "server-whisper";
+}
+function recordingLimit(model: RecognitionMode): number {
+  return model === "server-whisper" ? 19 : model === "server" ? 29 : 120;
+}
+function targetLimit(model: RecognitionMode): number {
+  return model === "server-whisper" ? 18 : model === "server" ? 25 : 120;
+}
 const MODEL_LABELS: Record<RecognitionMode, string> = {
-  ...WHISPER_LABELS, server: "Cloud English - Vosk (experimental)", browser: "Mobile - browser speech recognition", manual: "Manual transcript - no speech model",
+  ...WHISPER_LABELS, "server-whisper": "Cloud English - Whisper Tiny (experimental)", server: "Cloud English - Vosk (experimental)", browser: "Mobile - browser speech recognition", manual: "Manual transcript - no speech model",
 };
 function defaultRecognition(): RecognitionMode {
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
@@ -118,7 +127,7 @@ export default function App() {
   const [correction, setCorrection] = useState<GrammarResult | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [speechModel, setSpeechModel] = useState<RecognitionMode>(defaultRecognition);
-  const [cloudEnabled, setCloudEnabled] = useState(false);
+  const [cloudEnabled, setCloudEnabled] = useState({vosk: false, whisper: false});
   useEffect(() => {
     let active = true;
     void cloudRecognitionAvailable().then(value => { if (active) setCloudEnabled(value); });
@@ -297,7 +306,7 @@ export default function App() {
       return;
     }
     let selected = speechModel;
-    if (selected === "server" && (!cloudEnabled || !confirmCloudUpload())) {
+    if (isCloudModel(selected) && (!(selected === "server-whisper" ? cloudEnabled.whisper : cloudEnabled.vosk) || !confirmCloudUpload())) {
       selected = "manual"; setSpeechModel("manual");
     }
     if (selected === "browser" && !window.confirm("Browser speech recognition may send your voice to a recognition service online. Continue? Cancel uses manual transcription instead.")) {
@@ -382,7 +391,7 @@ export default function App() {
       timerId.current = window.setInterval(() => {
         const elapsed = (performance.now() - started) / 1000;
         setTimer(elapsed);
-        if (elapsed >= (selected === "server" ? 29 : 120)) stopRecording();
+        if (elapsed >= recordingLimit(selected)) stopRecording();
       }, 200);
     } catch (error) {
       stopMonitor();
@@ -395,7 +404,7 @@ export default function App() {
   };
 
   async function recognizeAudio(audio: Blob, model: RecognitionMode, elapsed?: number, browserText = "") {
-    if (model === "server") {
+    if (isCloudModel(model)) {
       let local: Awaited<ReturnType<typeof inspectRecording>> | null = null;
       try { local = await inspectRecording(audio); } catch { /* server can decode the recording independently */ }
       if (!alive.current) return;
@@ -406,9 +415,11 @@ export default function App() {
       }
       setTranscriptReviewed(false);
       try {
-        const cloud = await transcribeCloud(audio);
+        const maxSeconds = model === "server-whisper" ? 20 : 30;
+        if (local && local.seconds > maxSeconds) throw new Error("This recording is too long for the selected cloud model. Use a shorter recording or another model.");
+        const cloud = await transcribeCloud(audio, model);
         if (!alive.current) return;
-        setText(cloud.text); setDuration(cloud.seconds); setLastModel("server");
+        setText(cloud.text); setDuration(cloud.seconds); setLastModel(model);
         if (!local || Math.abs(local.seconds - cloud.seconds) > 0.5) {
           setDelivery(null); setAudioQuality(null);
         }
@@ -454,7 +465,7 @@ export default function App() {
     const audio = recordingBlob.current;
     if (!audio || busy || speechModel === "manual" || speechModel === "browser") return;
     if (text.trim() && !window.confirm("Replace the current transcript by transcribing this same recording again?")) return;
-    if (speechModel === "server" && (!cloudEnabled || !confirmCloudUpload())) return;
+    if (isCloudModel(speechModel) && (!(speechModel === "server-whisper" ? cloudEnabled.whisper : cloudEnabled.vosk) || !confirmCloudUpload())) return;
     setStatus("transcribing"); setMessage(""); setResult(null); setCorrection(null); setTranscriptReviewed(false);
     try { await recognizeAudio(audio, speechModel); }
     catch (error) {
@@ -534,7 +545,7 @@ export default function App() {
     if(!selectPractice(topicFor(next),25,"voice"))return;
     setArenaSession(next);setVideoMode(next.video);
   };
-  const effectiveTarget = targetSeconds === null ? null : Math.min(targetSeconds, mode === "voice" && speechModel === "server" ? 25 : 120);
+  const effectiveTarget = targetSeconds === null ? null : Math.min(targetSeconds, mode === "voice" ? targetLimit(speechModel) : 120);
 
   const paceNote = result?.source === "voice"
     ? (result.total_words < 20 || (result.duration_seconds ?? 0) < 15
@@ -594,7 +605,7 @@ export default function App() {
         <section ref={practiceSection} style={card}>
           {topic && <div style={{ borderLeft: "3px solid #5eead4", padding: "4px 12px", marginBottom: 16, overflowWrap: "anywhere" }}>
             <strong>{topic}</strong>
-            {effectiveTarget !== null && <p style={sub}>Suggested recording length: {effectiveTarget} seconds. {speechModel === "server" && targetSeconds !== null && targetSeconds > 25 ? "Cloud mode: practise in short sections (up to 30 seconds each). Use on-device or manual mode for a longer uninterrupted take." : "Stop whenever your answer is complete."}</p>}
+            {effectiveTarget !== null && <p style={sub}>Suggested recording length: {effectiveTarget} seconds. {isCloudModel(speechModel) && targetSeconds !== null && targetSeconds > targetLimit(speechModel) ? "Cloud mode: practise in short sections. Use on-device or manual mode for a longer uninterrupted take." : "Stop whenever your answer is complete."}</p>}
             <button style={{ ...button, background: "#334155", marginTop: 8, padding: "8px 12px" }} disabled={busy} onClick={() => selectPractice("", null)}>Free practice</button>
           </div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
@@ -613,12 +624,13 @@ export default function App() {
               {cameraName && <p style={sub}>Camera: {cameraName}</p>}
               {videoNotice && <p role="alert" style={{color:"#fde68a"}}>{videoNotice}</p>}
             </div>}
-            <p style={sub}>Record only your own speech. Cloud mode sends audio online with permission (English, up to 30 seconds). Whisper runs on-device; other modes support recordings up to 2 minutes. Manual mode uses no speech model.</p>
+            <p style={sub}>Record only your own speech. Cloud modes send audio online with permission (English: Whisper up to 20 seconds, Vosk up to 30 seconds). On-device and browser modes support recordings up to 2 minutes. Manual mode uses no speech model.</p>
             <div style={{ ...grid, marginBottom: 12 }}>
               <div>
                 <label htmlFor="speech-model" style={{ display: "block", marginBottom: 6 }}>Recognition model</label>
                 <select id="speech-model" value={speechModel} disabled={busy} onChange={event => setSpeechModel(event.target.value as RecognitionMode)} style={{ width: "100%", padding: 9, borderRadius: 8, color: "#f8fafc", background: "#0f172a", border: "1px solid #64748b" }}>
-                  <option value="server" disabled={!cloudEnabled}>{MODEL_LABELS.server}{!cloudEnabled ? " - unavailable" : ""}</option>
+                  <option value="server-whisper" disabled={!cloudEnabled.whisper}>{MODEL_LABELS["server-whisper"]}{!cloudEnabled.whisper ? " - unavailable" : ""}</option>
+                  <option value="server" disabled={!cloudEnabled.vosk}>{MODEL_LABELS.server}{!cloudEnabled.vosk ? " - unavailable" : ""}</option>
                   <option value="browser" disabled={!browserAvailable()}>{MODEL_LABELS.browser}</option>
                   <option value="manual">{MODEL_LABELS.manual}</option>
                   <option value="base">{MODEL_LABELS.base}</option>
@@ -635,7 +647,7 @@ export default function App() {
               </div>
             </div>
             <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}><input type="checkbox" checked={noiseReduction} disabled={busy} onChange={event => setNoiseReduction(event.target.checked)}/> Request browser noise reduction and automatic microphone gain</label>
-            <p style={sub}>{speechModel === "server" ? "Cloud mode stops at about 29 seconds. The free server may take a minute to wake up; check the transcript for recognition errors." : "Base may improve recognition but uses more memory and processing time."} Noise reduction cannot reliably remove other speakers.</p>
+            <p style={sub}>{isCloudModel(speechModel) ? `Cloud mode stops at about ${recordingLimit(speechModel)} seconds. Free servers may take a minute or more to wake up; check the transcript for recognition errors. If Whisper fails, select Vosk or manual mode and retry.` : "Base may improve recognition but uses more memory and processing time."} Noise reduction cannot reliably remove other speakers.</p>
             <button style={{ ...button, background: status === "recording" ? "#be123c" : "#047857" }} disabled={busy && status !== "recording"} onClick={status === "recording" ? stopRecording : startRecording}>
               {status === "recording" ? "Stop recording" : "Start recording"}
             </button>
@@ -683,7 +695,7 @@ export default function App() {
             <button style={button} disabled={busy || !text.trim() || !voiceReady} onClick={analyze}>{status === "analyzing" ? "Analyzing..." : "Analyze " + (mode === "text" ? "text" : "speech")}</button>
             <button style={{ ...button, background: "#0f766e" }} disabled={busy || !text.trim() || !voiceReady} onClick={correct}>{status === "correcting" ? "Checking grammar..." : "Check grammar"}</button>
           </div>
-          {status === "transcribing" && <p role="status">{speechModel === "server" ? "Transcribing with the cloud speech server. First use may take a minute or more." : speechModel === "browser" || speechModel === "manual" ? "Preparing recording and transcript..." : "Loading " + MODEL_LABELS[speechModel] + " / transcribing your audio. First use may take several minutes."}</p>}
+          {status === "transcribing" && <p role="status">{isCloudModel(speechModel) ? "Transcribing with the cloud speech server. First use may take several minutes." : speechModel === "browser" || speechModel === "manual" ? "Preparing recording and transcript..." : "Loading " + MODEL_LABELS[speechModel] + " / transcribing your audio. First use may take several minutes."}</p>}
           {status === "correcting" && <p role="status">Checking grammar with the analysis server. First use may take a little longer.</p>}
           {message && <p role="alert" style={{ color: "#fca5a5" }}>{message}</p>}
         </section>

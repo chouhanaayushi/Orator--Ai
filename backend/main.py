@@ -79,6 +79,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 _ASR_URL = "https://orator-asr-test.onrender.com/transcribe"
+_WHISPER_ASR_URL = "https://orator-whisper-test.onrender.com/transcribe"
 _ASR_MAX_BYTES = 3 * 1024 * 1024
 _ASR_ORIGINS = {
     "https://orator-ai-rr3p.onrender.com",
@@ -89,14 +90,15 @@ _asr_gate = asyncio.Lock()
 _asr_calls: deque[float] = deque()
 
 
-def _asr_token():
-    return os.getenv("ASR_TOKEN", "").strip()
+def _asr_token(whisper: bool = False):
+    return os.getenv("WHISPER_ASR_TOKEN" if whisper else "ASR_TOKEN", "").strip()
 
 
 @app.get("/api/v1/asr-status")
 def asr_status():
     # Configuration status only; the remote service can still be asleep or unavailable.
-    return {"enabled": len(_asr_token()) >= 24, "max_recording_seconds": 30}
+    return {"enabled": len(_asr_token()) >= 24, "max_recording_seconds": 30,
+            "whisper_enabled": len(_asr_token(True)) >= 24, "whisper_max_recording_seconds": 20}
 
 
 class _NoASRRedirect(HTTPRedirectHandler):
@@ -104,18 +106,20 @@ class _NoASRRedirect(HTTPRedirectHandler):
         return None
 
 
-def _remote_asr(raw: bytes, token: str):
-    request = URLRequest(_ASR_URL, data=raw, method="POST", headers={
+def _remote_asr(raw: bytes, token: str, whisper: bool = False):
+    expected_model = "whisper-tiny.en-q5_1" if whisper else "vosk-small-en-us"
+    max_seconds = 20 if whisper else 30
+    request = URLRequest(_WHISPER_ASR_URL if whisper else _ASR_URL, data=raw, method="POST", headers={
         "Content-Type": "application/octet-stream",
         "X-ASR-Token": token,
         "Accept": "application/json",
     })
     try:
-        with build_opener(_NoASRRedirect()).open(request, timeout=125) as response:
+        with build_opener(_NoASRRedirect()).open(request, timeout=245 if whisper else 125) as response:
             payload = json.loads(response.read(16385))
     except HTTPError as error:
         if error.code in (400, 413, 422):
-            raise HTTPException(422, "Cloud recognition could not process this audio. Try a clear English recording under 30 seconds.")
+            raise HTTPException(422, f"Cloud recognition could not process this audio. Try a clear English recording under {max_seconds} seconds.")
         if error.code == 429:
             raise HTTPException(429, "Cloud speech engine is busy. Please retry in a minute.")
         raise HTTPException(503, "Cloud recognition is unavailable. Use manual transcript or Whisper.")
@@ -127,16 +131,25 @@ def _remote_asr(raw: bytes, token: str):
     duration = payload.get("duration_seconds")
     if (not isinstance(text, str) or not text.strip() or len(text) > 4000
             or isinstance(duration, bool) or not isinstance(duration, (int, float))
-            or not 1 <= duration <= 30
-            or payload.get("model") != "vosk-small-en-us"):
+            or not 1 <= duration <= max_seconds
+            or payload.get("model") != expected_model):
         raise HTTPException(502, "Invalid speech recognition response.")
     return {"text": text.strip(), "duration_seconds": duration,
-            "model": "vosk-small-en-us", "review_required": True}
+            "model": expected_model, "review_required": True}
 
 
 @app.post("/api/v1/transcribe")
 async def cloud_transcribe(request: Request):
-    token = _asr_token()
+    return await _cloud_transcribe(request, False)
+
+
+@app.post("/api/v1/transcribe-whisper")
+async def cloud_transcribe_whisper(request: Request):
+    return await _cloud_transcribe(request, True)
+
+
+async def _cloud_transcribe(request: Request, whisper: bool):
+    token = _asr_token(whisper)
     if len(token) < 24:
         raise HTTPException(503, "Cloud recognition is not configured.")
     if request.headers.get("origin") not in _ASR_ORIGINS:
@@ -168,4 +181,4 @@ async def cloud_transcribe(request: Request):
             raise HTTPException(408, "Audio upload timed out.")
         if not raw:
             raise HTTPException(422, "An audio recording is required.")
-        return await run_in_threadpool(_remote_asr, bytes(raw), token)
+        return await run_in_threadpool(_remote_asr, bytes(raw), token, whisper)
