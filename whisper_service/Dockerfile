@@ -2,7 +2,7 @@ FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl cmake build-essential && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN curl -fsSL --retry 3 --max-time 300 https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.7.6.tar.gz | tar xz --strip-components=1
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF && cmake --build build --target whisper-cli -j 2
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_BUILD_NUMBER=0 -DGGML_BUILD_COMMIT=v1.7.6 -DGGML_BUILD_NUMBER=0 -DGGML_BUILD_COMMIT=v1.7.6 -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF && cmake --build build --target whisper-cli -j 2
 
 FROM python:3.11-slim-bookworm
 ENV PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
