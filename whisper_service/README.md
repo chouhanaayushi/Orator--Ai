@@ -1,0 +1,7 @@
+# Orator AI — separate Whisper experiment
+This branch does not change main or asr-test. The worker uses the quantized English Whisper Tiny model with whisper.cpp v1.7.6, one thread, one request at a time, and uploads of 1–20 seconds, maximum 3 MB. Audio and output are temporarily held in RAM and removed after processing. A token is required for transcription, never for health. Use only non-sensitive speech you have permission to process.
+
+## Deployment
+Use a separate Render Docker web service on branch asr-whisper-test, with root directory whisper_service, Dockerfile ./Dockerfile, and health check /health. Only choose Free if available; free services share runtime hours and are not production hosting. Configure a new random ASR_TOKEN (at least 24 characters) through the service environment; never commit it, paste it in chat, or show it in screenshots. Existing service and main app must remain unchanged while benchmarking.
+
+When Live, check /health (only configuration readiness). At /docs authorize using the secret, then POST /transcribe with a short English recording already saved from Orator AI, application/octet-stream. Compare with the actual speech and check processing_seconds. Use a 5–10 second clip initially if available. /docs may be slow if a free worker is waking up. Success in /health alone does not establish recognition or performance. Actual Docker build, model inference, memory and speed on Render must be verified separately. If failure, keep the existing Vosk service and do not switch the live proxy.
